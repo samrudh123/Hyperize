@@ -29,7 +29,7 @@
 //                     the bottom does nothing. 3-finger swipe up / down sends
 //                     these (hypr/zen-swipe.sh)
 //   mouse             moving the cursor onto another tile focuses it (follow_mouse)
-//   animations        Hyprland's own, read from hyprland.conf: tiles pop in (windowsIn),
+//   animations        Hyprland's own (`hyprctl animations -j`; hyprland.conf until it answers): tiles pop in (windowsIn),
 //                     slide/resize into place (windows), shrink + fade out (windowsOut);
 //                     switching workspace crossfades (workspacesIn / workspacesOut)
 //   Alt+arrows, Alt+H/J/K/L   focus the tile in that direction  (SUPER+arrows)
@@ -691,13 +691,45 @@
     } catch (err) { log(err); }
   }
 
-  // ── animations: Hyprland's own (read from hyprland.conf's animations {}) ──
+  // ── animations: Hyprland's own ──
   //
   // Tiles move and resize with `windows` (FLIP: the new layout is applied at
   // once, then each tile is transformed from where it was back to where it
   // now is), a new tile pops in with `windowsIn` (popin N%) + `fadeIn`, and a
   // closed one leaves with `windowsOut` + `fadeOut`. Switching workspace isn't
   // animated here. Zen's own 90 ms inset transition is turned off (CSS below).
+  //
+  // Source: first hyprland.conf's animations {} (synchronous, so the very
+  // first tile already has them), then — a moment later — the RUNNING
+  // Hyprland's own (`hyprctl animations -j`), which overrides it. That second
+  // step is the only one that works on Hyprland ≥ 0.57, whose config is
+  // hyprland.lua (no animations {} block to read), and it follows live edits.
+  // ANIM's fields are read when each animation starts, so updating it later
+  // needs nothing else.
+
+  // an = { leaf: { on, speed, curve, style } } (only the leaves set
+  // explicitly), bez = { name: [x0, y0, x1, y1] } → fills A in place
+  function applyAnims(A, an, bez) {
+    bez = { default: [0, 0.75, 0.15, 1], linear: [0, 0, 1, 1], ...bez };
+    if (an.global && !an.global.on) { A.on = false; return; }
+    A.on = true;
+    const pick = (...names) => names.map((n) => an[n]).find(Boolean);
+    const conv = (a, base) => {
+      if (!a) return base;
+      const b = bez[a.curve] || bez.default;
+      const out = { ...base, duration: a.on ? Math.round(a.speed * 100) : 0, easing: `cubic-bezier(${b.join(", ")})` };
+      const pct = /popin\s+([\d.]+)%/.exec(a.style || "");
+      if (pct) out.scale = Number(pct[1]) / 100;
+      return out;
+    };
+    A.move = conv(pick("windowsMove", "windows", "global"), A.move);
+    A.inPop = conv(pick("windowsIn", "windows", "global"), A.inPop);
+    A.outPop = conv(pick("windowsOut", "windows", "global"), A.outPop);
+    A.inFade = conv(pick("fadeIn", "fade", "global"), A.inFade);
+    A.outFade = conv(pick("fadeOut", "fade", "global"), A.outFade);
+    A.wsIn = conv(pick("workspacesIn", "workspaces", "global"), A.wsIn);
+    A.wsOut = conv(pick("workspacesOut", "workspaces", "global"), A.wsOut);
+  }
 
   const ANIM = (() => {
     const A = {
@@ -719,30 +751,35 @@
       const body = block[1];
       const en = /^\s*enabled\s*=\s*(\S+)/m.exec(body);
       if (en && /^(false|no|0|off)$/i.test(en[1])) { A.on = false; return A; }
-      const bez = { default: [0, 0.75, 0.15, 1], linear: [0, 0, 1, 1] };
+      const bez = {};
       for (const m of body.matchAll(/^\s*bezier\s*=\s*([^,\s]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)/gm))
         bez[m[1]] = [m[2], m[3], m[4], m[5]].map(Number);
       const an = {};
       for (const m of body.matchAll(/^\s*animation\s*=\s*([^,\s]+)\s*,\s*(\d)\s*(?:,\s*([\d.]+))?\s*(?:,\s*([^,\s]+))?\s*(?:,\s*(.+))?$/gm))
         an[m[1]] = { on: m[2] !== "0", speed: Number(m[3] || 0), curve: m[4], style: (m[5] || "").trim() };
-      const pick = (...names) => names.map((n) => an[n]).find(Boolean);
-      const conv = (a, base) => {
-        if (!a) return base;
-        const b = bez[a.curve] || bez.default;
-        const out = { ...base, duration: a.on ? Math.round(a.speed * 100) : 0, easing: `cubic-bezier(${b.join(", ")})` };
-        const pct = /popin\s+([\d.]+)%/.exec(a.style);
-        if (pct) out.scale = Number(pct[1]) / 100;
-        return out;
-      };
-      A.move = conv(pick("windowsMove", "windows", "global"), A.move);
-      A.inPop = conv(pick("windowsIn", "windows", "global"), A.inPop);
-      A.outPop = conv(pick("windowsOut", "windows", "global"), A.outPop);
-      A.inFade = conv(pick("fadeIn", "fade", "global"), A.inFade);
-      A.outFade = conv(pick("fadeOut", "fade", "global"), A.outFade);
-      A.wsIn = conv(pick("workspacesIn", "workspaces", "global"), A.wsIn);
-      A.wsOut = conv(pick("workspacesOut", "workspaces", "global"), A.wsOut);
+      applyAnims(A, an, bez);
     } catch (e) { log(e); }
     return A;
+  })();
+
+  // `hyprctl animations -j` → [ [{name, overridden, bezier, enabled, speed,
+  // style}…], [{name, X0, Y0, X1, Y1}…] ]. A leaf with overridden: false
+  // inherits its parent, so only overridden ones go in (pick() walks up).
+  // The real hyprctl, not ~/.local/bin's shim: a read-only query.
+  (async () => {
+    try {
+      const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+      const proc = await Subprocess.call({ command: "/usr/bin/hyprctl", arguments: ["animations", "-j"] });
+      let out = "", chunk;
+      while ((chunk = await proc.stdout.readString())) out += chunk;
+      if ((await proc.wait()).exitCode !== 0) return;
+      const [leaves, curves] = JSON.parse(out);
+      const an = {}, bez = {};
+      for (const l of leaves)
+        if (l.overridden) an[l.name] = { on: l.enabled, speed: l.speed, curve: l.bezier, style: l.style };
+      for (const c of curves) bez[c.name] = [c.X0, c.Y0, c.X1, c.Y1];
+      applyAnims(ANIM, an, bez);
+    } catch (e) { log(e); }
   })();
 
   const panelsEl = () => document.getElementById("tabbrowser-tabpanels");

@@ -160,8 +160,8 @@ PanelWindow {
     function apply(carryNow) {
         const e = sel;
         if (!e) return;
-        if ((carry || carryNow) && Hyprland.activeToplevel) Hyprland.dispatch("movetoworkspace " + e.id);
-        else if (e.id !== curId) Hyprland.dispatch("workspace " + e.id);
+        if ((carry || carryNow) && Hyprland.activeToplevel) Theme.dispatch("movetoworkspace " + e.id);
+        else if (e.id !== curId) Theme.dispatch("workspace " + e.id);
         close();
     }
 

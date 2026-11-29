@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Set this desktop up on an Ubuntu machine from the Hyperize repo (my dotfiles).
+# Set this desktop up on an Arch or Ubuntu machine from the Hyperize repo (my
+# dotfiles). The distro is read from /etc/os-release.
 #
 #   ./install.sh                 everything below, in order
-#   ./install.sh packages        apt install packages/apt.txt          (sudo)
-#   ./install.sh build           fonts, yazi, Quickshell, mpvpaper, file-picker
-#                                portal, nwg-drawer, Zen Browser into ~/.local (~20 min)
+#   ./install.sh packages        Arch: pacman -S packages/pacman.txt    (sudo)
+#                                Ubuntu: apt install packages/apt.txt
+#   ./install.sh build           what the distro doesn't ship, into ~/.local:
+#                                Arch: mpvpaper, file-picker portal, Zen, VS Code,
+#                                yazi plugins (~5 min); Ubuntu: also fonts, yazi,
+#                                Quickshell, nwg-drawer (~20 min)
 #   ./install.sh copy            copy the configs into ~, seed the per-machine
 #                                files (aria2, OBS, spicetify…)
 #   ./install.sh system          systemd user units, zsh as login shell
@@ -27,19 +31,63 @@ PACKAGES=(hypr quickshell yazi ghostty mako fuzzel nwg waybar portals bat btop g
 say() { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 
+# arch | ubuntu (Debian-likes count as ubuntu) | unknown
+DISTRO=unknown
+if [ -r /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    case " ${ID:-} ${ID_LIKE:-} " in
+        *" arch "*)                 DISTRO=arch ;;
+        *" ubuntu "*|*" debian "*)  DISTRO=ubuntu ;;
+    esac
+fi
+
 # ── packages ────────────────────────────────────────────────────────────────
+pkg_list() { grep -v '^\s*#' "$REPO/packages/$1" | tr ' ' '\n' | sed '/^$/d'; }
+
 do_packages() {
-    say "apt packages (packages/apt.txt)"
-    mapfile -t pkgs < <(grep -v '^\s*#' "$REPO/packages/apt.txt" | tr ' ' '\n' | sed '/^$/d')
-    sudo apt update
-    sudo apt install -y "${pkgs[@]}"
+    case $DISTRO in
+        arch)
+            say "pacman packages (packages/pacman.txt)"
+            mapfile -t pkgs < <(pkg_list pacman.txt)
+            sudo pacman -Syu --needed "${pkgs[@]}" ;;
+        ubuntu)
+            say "apt packages (packages/apt.txt)"
+            mapfile -t pkgs < <(pkg_list apt.txt)
+            sudo apt update
+            sudo apt install -y "${pkgs[@]}" ;;
+        *)  warn "unknown distro (/etc/os-release); install packages/pacman.txt or apt.txt by hand"
+            return 1 ;;
+    esac
 }
 
 # ── builds ──────────────────────────────────────────────────────────────────
+# Arch ships Quickshell, yazi, nwg-drawer/-dock and every font as packages;
+# only the rest is built. yazi.sh then just installs the pinned plugins.
 do_build() {
-    for b in fonts yazi quickshell mpvpaper termfilechooser nwg zen; do
+    local builds
+    case $DISTRO in
+        arch) builds=(yazi mpvpaper termfilechooser zen vscode) ;;
+        *)    builds=(fonts yazi quickshell mpvpaper termfilechooser nwg zen) ;;
+    esac
+    for b in "${builds[@]}"; do
         say "build: $b"
         bash "$REPO/build/$b.sh"
+    done
+    [ "$DISTRO" = arch ] && link_system_bins
+    return 0
+}
+
+# Scripts and keybinds call these by their ~/.local/bin path (where the
+# Ubuntu builds put them). On Arch the packaged binary lives in /usr/bin:
+# link it, unless a local build is already there.
+link_system_bins() {
+    local b
+    mkdir -p "$HOME/.local/bin"
+    for b in qs yazi ya nwg-drawer nwg-dock-hyprland; do
+        if [ -x "/usr/bin/$b" ] && { [ ! -e "$HOME/.local/bin/$b" ] || [ -L "$HOME/.local/bin/$b" ]; }; then
+            ln -sfn "/usr/bin/$b" "$HOME/.local/bin/$b"
+        fi
     done
 }
 
@@ -153,9 +201,16 @@ do_copy() {
 # ── systemd + shell ─────────────────────────────────────────────────────────
 do_system() {
     say "systemd user units"
-    # Ubuntu auto-starts these; in this setup Hyprland's exec-once owns them
+    # Distro packages may auto-start these as user units; in this setup
+    # Hyprland's exec-once owns them
     systemctl --user mask hyprpaper.service hypridle.service mako.service waybar.service || true
     systemctl --user daemon-reload
+    if [ "$DISTRO" = arch ]; then
+        # polkit agent: hyprpolkitagent's unit (WantedBy graphical-session.target)
+        systemctl --user enable hyprpolkitagent.service || warn "hyprpolkitagent not enabled"
+        # ssh-agent socket ($SSH_AUTH_SOCK in environment.d/ssh-agent.conf)
+        systemctl --user enable --now ssh-agent.socket || warn "ssh-agent.socket not enabled"
+    fi
     systemctl --user enable --now aria2.service || warn "aria2.service did not start"
     systemctl --user enable --now tasks-checkin.timer || true
     systemctl --user enable --now tasks-deadlines.timer || true
@@ -179,5 +234,5 @@ case "${1:-all}" in
     wallpapers) do_wallpapers ;;
     all)        do_packages; do_build; do_copy; do_system; do_wallpapers
                 say "done — log out and pick Hyprland at the login screen" ;;
-    *)          sed -n '2,16p' "$0"; exit 1 ;;
+    *)          sed -n '2,20p' "$0"; exit 1 ;;
 esac

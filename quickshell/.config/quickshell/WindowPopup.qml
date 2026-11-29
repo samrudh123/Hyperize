@@ -30,7 +30,7 @@ PanelPopup {
     Timer { id: disarm; interval: 3000; onTriggered: pop.closeArmed = false }
     onOpened: closeArmed = false
 
-    function d(cmd) { Hyprland.dispatch(cmd); }
+    function d(cmd) { Theme.dispatch(cmd); }
     function setSize(i) {
         if (!valid) return;
         d("focuswindow " + w.addr);

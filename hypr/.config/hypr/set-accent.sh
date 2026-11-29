@@ -23,7 +23,7 @@
 #
 #     @define-color mauve #cba6f7      waybar CSS
 #     #cba6f7                          nwg-* CSS, wallpaper-grid.py
-#     rgba(cba6f7ee)                   hyprland.conf, hyprlock.conf
+#     rgba(cba6f7ee)                   hyprland.conf, hyprlock.conf, theme.lua
 #     cba6f7ff                         fuzzel.ini, slurp in screenshot.sh
 #
 # Rewriting those in place, repeatedly, is how config files rot: one bad regex
@@ -40,6 +40,11 @@
 #
 # Note hyprland.conf's border is a GRADIENT, both stops the accent at
 # falling alpha (the shadow is neutral — Serpantinum, like the popups).
+#
+# Hyprland 0.57 (Arch) reads hyprland.lua instead, which is NOT templated:
+# its themed values (borders, shadows, font) live in theme.lua, which it
+# loads — so only that small file is rendered. Both hyprland.conf (Ubuntu's
+# 0.53) and theme.lua are always rendered; each Hyprland ignores the other's.
 #
 # DELIBERATELY NOT THEMED
 # `bat/themes/Catppuccin Mocha.tmTheme` and its identical twin
@@ -112,6 +117,7 @@ waybar-style.css	.config/waybar/style.css
 waybar-dock.css	.config/waybar/dock.css
 waybar-config.jsonc	.config/waybar/config.jsonc
 hyprland.conf	.config/hypr/hyprland.conf
+theme.lua	.config/hypr/theme.lua
 hyprlock.conf	.config/hypr/hyprlock.conf
 screenshot.sh	.config/hypr/screenshot.sh
 wallpaper-grid.py	.config/hypr/wallpaper-grid.py
@@ -137,9 +143,10 @@ swayimg-config	.config/swayimg/config
 EOF
 }
 
-# Files cheap enough to rewrite on every preview keystroke. hyprland.conf is
-# deliberately NOT here — its border is previewed with `hyprctl keyword`
-# instead, so the master config is only ever written on a real commit.
+# Files cheap enough to rewrite on every preview keystroke. hyprland.conf and
+# theme.lua are deliberately NOT here — the border is previewed with `hyprctl
+# keyword` instead (the hyprctl shim turns it into `eval hl.config` on 0.57),
+# so they are only ever written on a real commit.
 PREVIEW_SET="waybar-style.css waybar-dock.css mako-config"
 
 say() { command -v notify-send >/dev/null && notify-send -a "Accent" "$@" 2>/dev/null; }
@@ -215,11 +222,13 @@ render() {
 # Everything that can change without restarting a process.
 reload_live() {
     local hex="$1"
-    # Window borders: set directly, so hyprland.conf stays untouched until
-    # the choice is committed.
+    # Window borders: set directly, so hyprland.conf / theme.lua stay
+    # untouched until the choice is committed (and 0.57 doesn't reload on a
+    # theme.lua write: this live value is what shows until the next reload,
+    # which then reads the same colour from the rendered theme.lua).
     # Serpantinum look: a thin accent line round the focused window, the
-    # shadow neutral (hyprland.conf general / decoration:shadow) — keep this
-    # in step with it.
+    # shadow neutral (hyprland.conf general / decoration:shadow, theme.lua) —
+    # keep this in step with them.
     hyprctl keyword general:col.active_border \
         "rgba(${hex}ff) rgba(${hex}aa) 135deg" >/dev/null 2>&1
     # Both bars repaint by themselves: they set "reload_style_on_change", so

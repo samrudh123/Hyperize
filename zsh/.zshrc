@@ -133,11 +133,13 @@ bindkey '^[[3~' delete-char
 bindkey '^[[H' beginning-of-line
 bindkey '^[[F' end-of-line
 
-# ─── Plugins (apt-installed) ───────────────────────────────────────────────
+# ─── Plugins (distro packages: Arch /usr/share/zsh/plugins/…, Ubuntu /usr/share/…)
 ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#6c7086'
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
-[[ -f /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] \
-  && source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+for _p in /usr/share/zsh/plugins/zsh-autosuggestions /usr/share/zsh-autosuggestions; do
+  [[ -f $_p/zsh-autosuggestions.zsh ]] && { source $_p/zsh-autosuggestions.zsh; break; }
+done
+unset _p
 bindkey '^ ' autosuggest-accept            # Ctrl+Space accepts the ghost text
 
 # ─── Tool integrations ─────────────────────────────────────────────────────
@@ -151,7 +153,12 @@ if command -v fzf >/dev/null; then
 --color=fg:#cdd6f4,header:#f38ba8,info:53,pointer:53 \
 --color=marker:#a6e3a1,fg+:#cdd6f4,prompt:53,hl+:#f38ba8 \
 --color=border:#585b70 --prompt='  ' --pointer='▶'"
-  command -v fdfind >/dev/null && export FZF_DEFAULT_COMMAND='fdfind --hidden --strip-cwd-prefix --exclude .git'
+  # fd is `fdfind` on Debian/Ubuntu, `fd` on Arch
+  if command -v fd >/dev/null; then
+    export FZF_DEFAULT_COMMAND='fd --hidden --strip-cwd-prefix --exclude .git'
+  elif command -v fdfind >/dev/null; then
+    export FZF_DEFAULT_COMMAND='fdfind --hidden --strip-cwd-prefix --exclude .git'
+  fi
   export FZF_ALT_C_OPTS="--preview 'eza --tree --color=always --icons {} | head -200'"
 fi
 
@@ -225,14 +232,17 @@ else
   alias ll='ls -lh'; alias la='ls -lah'
 fi
 
-if command -v batcat >/dev/null; then
-  alias cat='batcat --style=plain --paging=never'
-  alias bat='batcat'
-  export MANPAGER="sh -c 'col -bx | batcat -l man -p'"
+# bat is `batcat` on Debian/Ubuntu, `bat` on Arch; fd likewise `fdfind` / `fd`
+if command -v batcat >/dev/null; then _bat=batcat; elif command -v bat >/dev/null; then _bat=bat; else _bat=; fi
+if [[ -n $_bat ]]; then
+  alias cat="$_bat --style=plain --paging=never"
+  [[ $_bat == batcat ]] && alias bat='batcat'
+  export MANPAGER="sh -c 'col -bx | $_bat -l man -p'"
   export MANROFFOPT='-c'
 fi
+unset _bat
 
-command -v fdfind  >/dev/null && alias fd='fdfind'
+command -v fd >/dev/null || { command -v fdfind >/dev/null && alias fd='fdfind'; }
 command -v btop    >/dev/null && alias top='btop'
 command -v zellij  >/dev/null && alias zj='zellij'
 
@@ -302,11 +312,15 @@ function extract() {
 # config-compact.jsonc (fewer details, ~19 rows) are drawn instead. Off: tiled
 # terminals show the same greeting as big ones.
 
+# fortune / cowsay live in /usr/games on Debian/Ubuntu, /usr/bin on Arch
+_ff_fortune=/usr/games/fortune; [[ -x $_ff_fortune ]] || _ff_fortune=/usr/bin/fortune
+_ff_cowsay_bin=/usr/games/cowsay; [[ -x $_ff_cowsay_bin ]] || _ff_cowsay_bin=/usr/bin/cowsay
+
 # $1 = cow, stdin = the fortune → REPLY = the cow as data-logo lines
 function _ff_cowsay() {
   local -i i bub=0 shift=4
   local -a lines
-  lines=("${(@f)$(/usr/games/cowsay -f "$1" -W 20 | expand)}")
+  lines=("${(@f)$($_ff_cowsay_bin -f "$1" -W 20 | expand)}")
   # the animal (below the bubble's last " ----" line) moves up to 4 columns left
   for i in {1..$#lines}; do [[ $lines[i] =~ '^ -+$' ]] && bub=$i; done
   if (( bub && bub < $#lines )); then
@@ -329,7 +343,7 @@ function fortunefetch() {
   [[ -n $FF_LOGO && -r $FF_LOGO ]] && _ff_art="$(<$FF_LOGO)"
   [[ -n $FF_LOGO_SMALL && -r $FF_LOGO_SMALL ]] && _ff_art_small="$(<$FF_LOGO_SMALL)"
   _ff_cowname=
-  if [[ -n $FF_COW && -x /usr/games/fortune && -x /usr/games/cowsay ]]; then
+  if [[ -n $FF_COW && -x $_ff_fortune && -x $_ff_cowsay_bin ]]; then
     if [[ $FF_COW == random ]]; then
       cows=(/usr/share/cowsay/cows/*.cow(N:t:r))
       FF_COW=${cows[RANDOM % $#cows + 1]:-default}
@@ -337,7 +351,7 @@ function fortunefetch() {
     _ff_cowname=$FF_COW
     (( $#FF_QUOTES )) || FF_QUOTES=("")
     _ff_quote=${FF_QUOTES[RANDOM % $#FF_QUOTES + 1]} _ff_quotes_short=("${FF_QUOTES_SHORT[@]}")
-    _ff_cowsay $FF_COW < <(/usr/games/fortune -s ${_ff_quote:+"$_ff_quote"})
+    _ff_cowsay $FF_COW < <($_ff_fortune -s ${_ff_quote:+"$_ff_quote"})
     _ff_cow=$REPLY
   fi
   _ff_render && _ff_show $1
@@ -360,7 +374,7 @@ function _ff_run() {
       if [[ -z $_ff_cow_small ]] && (( $#_ff_quotes_short )); then
         local q=$_ff_quote
         (( ${_ff_quotes_short[(Ie)$q]} )) || q=${_ff_quotes_short[RANDOM % $#_ff_quotes_short + 1]}
-        _ff_cowsay $_ff_cowname < <(/usr/games/fortune -s -n 60 ${q:+"$q"}); _ff_cow_small=$REPLY
+        _ff_cowsay $_ff_cowname < <($_ff_fortune -s -n 60 ${q:+"$q"}); _ff_cow_small=$REPLY
       fi
       (( ${#${(f)_ff_art_small}} + ${#${(f)_ff_cow_small}} + 1 <= LINES - 3 )) \
         && _ff_join "$_ff_art_small" "$_ff_cow_small"
@@ -475,8 +489,10 @@ if command -v fastfetch >/dev/null; then
 fi
 
 # ─── Syntax highlighting MUST be sourced last ──────────────────────────────
-[[ -f /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] \
-  && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+for _p in /usr/share/zsh/plugins/zsh-syntax-highlighting /usr/share/zsh-syntax-highlighting; do
+  [[ -f $_p/zsh-syntax-highlighting.zsh ]] && { source $_p/zsh-syntax-highlighting.zsh; break; }
+done
+unset _p
 typeset -gA ZSH_HIGHLIGHT_STYLES
 ZSH_HIGHLIGHT_STYLES[command]='fg=#a6e3a1,bold'
 ZSH_HIGHLIGHT_STYLES[builtin]='fg=#a6e3a1,bold'

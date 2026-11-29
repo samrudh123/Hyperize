@@ -335,14 +335,14 @@ PanelWindow {
             onClicked: button => {
                 if (!title.valid) return;
                 PillClicks.dispatch("window", button, {
-                    float: () => Hyprland.dispatch("togglefloating " + addr),
+                    float: () => Theme.dispatch("togglefloating " + addr),
                     pin: () => {
-                        if (!floating) Hyprland.dispatch("setfloating " + addr);
-                        Hyprland.dispatch("pin " + addr);
+                        if (!floating) Theme.dispatch("setfloating " + addr);
+                        Theme.dispatch("pin " + addr);
                     },
-                    fullscreen: () => { Hyprland.dispatch("focuswindow " + addr); Hyprland.dispatch("fullscreen 0"); },
-                    maximise: () => { Hyprland.dispatch("focuswindow " + addr); Hyprland.dispatch("fullscreen 1"); },
-                    close: () => Hyprland.dispatch("closewindow " + addr),
+                    fullscreen: () => { Theme.dispatch("focuswindow " + addr); Theme.dispatch("fullscreen 0"); },
+                    maximise: () => { Theme.dispatch("focuswindow " + addr); Theme.dispatch("fullscreen 1"); },
+                    close: () => Theme.dispatch("closewindow " + addr),
                     panel: () => winPop.toggle()
                 });
             }

@@ -191,7 +191,7 @@ Item {
                                         const wins = app.modelData.wins;
                                         const i = wins.findIndex(t => t.activated);
                                         const t = wins[(i + 1) % wins.length];
-                                        Hyprland.dispatch("focuswindow address:0x" + t.address);
+                                        Theme.dispatch("focuswindow address:0x" + t.address);
                                     }
                                 }
 
@@ -231,7 +231,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Hyprland.dispatch("workspace " + btn.wsId)
+                    onClicked: Theme.dispatch("workspace " + btn.wsId)
                 }
             }
         }

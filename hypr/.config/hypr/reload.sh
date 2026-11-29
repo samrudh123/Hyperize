@@ -29,13 +29,16 @@ say() { printf '  %s\n' "$*"; }
 dock_shown() { hyprctl layers 2>/dev/null | grep -qE "namespace: qs-dock, pid: [0-9]"; }
 
 reload_hypr() {
-    if ! Hyprland --verify-config -c "$HOME/.config/hypr/hyprland.conf" 2>&1 | grep -q "config ok"; then
-        echo "hyprland.conf has errors — NOT reloading. Run:" >&2
-        echo "  Hyprland --verify-config -c ~/.config/hypr/hyprland.conf" >&2
+    # The file THIS Hyprland reads: hyprland.lua on ≥ 0.57, hyprland.conf on 0.53
+    local cfg=hyprland.conf
+    /usr/bin/python3 -I "$HOME/.config/hypr/hyprlua.py" mode >/dev/null 2>&1 && cfg=hyprland.lua
+    if ! Hyprland --verify-config -c "$HOME/.config/hypr/$cfg" 2>&1 | grep -q "config ok"; then
+        echo "$cfg has errors — NOT reloading. Run:" >&2
+        echo "  Hyprland --verify-config -c ~/.config/hypr/$cfg" >&2
         return 1
     fi
-    hyprctl reload >/dev/null && say "hyprland.conf reloaded"
-    say "note: 'env =' lines only affect processes started AFTER this point"
+    hyprctl reload >/dev/null && say "$cfg reloaded"
+    say "note: environment (env / hl.env) only affects processes started AFTER this point"
 }
 
 restart_dock() {

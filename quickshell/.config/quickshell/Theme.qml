@@ -10,6 +10,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import "HyprLua.js" as HyprLua
 
 Singleton {
     id: root
@@ -118,10 +119,61 @@ Singleton {
         return Qt.rgba(c.r, c.g, c.b, a);
     }
 
+    // Every Hyprland dispatch from the shell goes through here. Hyprland 0.57's
+    // Lua config wants hl.dsp.* expressions, 0.53 the old strings — callers
+    // write the old form and HyprLua.js translates on a Lua config.
+    // Hyprland.usingLua alone isn't enough: it reads false until Quickshell's
+    // Hyprland IPC has finished starting (still false 0.8 s after the first
+    // access, 2026-11-29), so the version is also asked once at start-up —
+    // the same test as the hyprctl shim (hyprlua.py): ≥ 0.57 = Lua.
+    // Until that answer is in (a few ms after Theme is first used), dispatches
+    // wait in `pendingDispatch` instead of going out in the wrong dialect.
+    property bool hyprLua: false
+    property bool hyprModeKnown: false
+    property var pendingDispatch: []
+    function hyprModeFound(lua) {
+        if (root.hyprModeKnown) return;
+        root.hyprLua = lua;
+        root.hyprModeKnown = true;
+        const q = root.pendingDispatch;
+        root.pendingDispatch = [];
+        for (const c of q) root.sendDispatch(c);
+    }
+    Process {
+        running: true
+        command: ["hyprctl", "version", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let lua = false;
+                try {
+                    const m = /(\d+)\.(\d+)/.exec(JSON.parse(text).tag || "");
+                    lua = !!m && (Number(m[1]) > 0 || Number(m[2]) >= 57);
+                } catch (e) {}
+                root.hyprModeFound(lua);
+            }
+        }
+        onExited: root.hyprModeFound(Hyprland.usingLua)   // no answer: Quickshell's guess
+    }
+    function sendDispatch(cmd) {
+        if (!(root.hyprLua || Hyprland.usingLua)) {
+            Hyprland.dispatch(cmd);
+            return;
+        }
+        try {
+            Hyprland.dispatch(HyprLua.translate(cmd));
+        } catch (e) {
+            console.warn(e.message);
+        }
+    }
+    function dispatch(cmd) {
+        if (root.hyprModeKnown || Hyprland.usingLua) root.sendDispatch(cmd);
+        else root.pendingDispatch = root.pendingDispatch.concat([cmd]);
+    }
+
     // Run a command the way waybar's on-click did, but through Hyprland so it
     // lands in the session scope, not as a child of quickshell (landmine 12).
     function exec(cmd) {
-        Hyprland.dispatch("exec " + cmd);
+        dispatch("exec " + cmd);
     }
 
     // Script text and tooltips are Pango markup (waybar). Text.StyledText

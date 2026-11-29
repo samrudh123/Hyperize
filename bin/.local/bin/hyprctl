@@ -1,0 +1,11 @@
+#!/bin/sh
+# Hyperize's hyprctl shim. Hyprland 0.57's Lua config replaced `keyword` with
+# `eval` and made `dispatch` take Lua; ~/.config/hypr/hyprlua.py translates
+# the old requests (Ubuntu's 0.53 gets them unchanged). Everything else goes
+# straight to the real hyprctl with no Python start-up. Needs ~/.local/bin
+# first on PATH (environment.d on GDM; hl.env in hyprland.lua on Arch).
+case " $* " in
+    *" dispatch "*|*" keyword "*|*" --batch "*)
+        exec /usr/bin/python3 -I "$HOME/.config/hypr/hyprlua.py" hyprctl "$@" ;;
+esac
+exec /usr/bin/hyprctl "$@"

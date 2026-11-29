@@ -47,8 +47,9 @@ CONFIG = os.path.join(HERE, "config.jsonc")
 CONFIG_COMPACT = os.path.join(HERE, "config-compact.jsonc")
 GHOSTTY = os.path.expanduser("~/.config/ghostty/config")
 COWS_DIR = "/usr/share/cowsay/cows"
-FORTUNE = "/usr/games/fortune"
-COWSAY = "/usr/games/cowsay"
+# /usr/games on Debian/Ubuntu, /usr/bin on Arch
+FORTUNE = next((p for p in ("/usr/games/fortune", "/usr/bin/fortune") if os.access(p, os.X_OK)), "/usr/games/fortune")
+COWSAY = next((p for p in ("/usr/games/cowsay", "/usr/bin/cowsay") if os.access(p, os.X_OK)), "/usr/games/cowsay")
 STRFILE = "/usr/bin/strfile"
 
 # ── quote categories ────────────────────────────────────────────────────────
