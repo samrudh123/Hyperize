@@ -3,7 +3,9 @@
 # ~/.local/share/applications (so the dock, nwg-drawer and zoommtg:// links all
 # come through here), and with --mode-only by set-theme.sh's apply_mode.
 #
-#   zoom.sh [args…]     set the mode, then start /usr/bin/zoom with the args
+#   zoom.sh [args…]     set the mode, then start Zoom with the args: the
+#                       .deb's /usr/bin/zoom (Ubuntu), else the us.zoom.Zoom
+#                       Flatpak (Arch — its config lives in ~/.var/app)
 #   zoom.sh --mode-only [light|dark]
 #                       set the mode in zoomus.conf and stop (no launch);
 #                       without light|dark it is read from palette.json
@@ -22,7 +24,12 @@
 # stock light-grey file dialog.
 
 set -u
-CONF="$HOME/.config/zoomus.conf"
+FLATPAK_ID=us.zoom.Zoom
+if [ -x /usr/bin/zoom ]; then
+    CONF="$HOME/.config/zoomus.conf"; flat=0
+else
+    CONF="$HOME/.var/app/$FLATPAK_ID/config/zoomus.conf"; flat=1
+fi
 PALETTE="$HOME/.config/hypr/theme/palette.json"
 KEY="com.zoom.client.theme.mode"
 
@@ -31,7 +38,9 @@ set_mode() {
     [ -n "$mode" ] || mode=$(sed -n 's/.*"mode": *"\([a-z]*\)".*/\1/p' "$PALETTE" 2>/dev/null | head -1)
     [ "$mode" = light ] && val=1 || val=2
     # Zoom running: it would overwrite the file on exit anyway
-    pgrep -f '^/opt/zoom/zoom( |$)' >/dev/null && return 0
+    # (/opt/zoom = the .deb, /app/extra/zoom = inside the Flatpak)
+    pgrep -f '^(/opt/zoom|/app/extra/zoom)/zoom( |$)' >/dev/null && return 0
+    mkdir -p "$(dirname "$CONF")"
     [ -f "$CONF" ] || printf '[General]\n' > "$CONF"
     if grep -q "^$KEY=" "$CONF"; then
         sed -i "s/^$KEY=.*/$KEY=$val/" "$CONF"
@@ -46,4 +55,7 @@ if [ "${1:-}" = --mode-only ]; then set_mode "${2:-}"; exit 0; fi
 set_mode
 
 export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+if [ "$flat" = 1 ]; then
+    exec flatpak run --env=QT_QPA_PLATFORMTHEME=xdgdesktopportal "$FLATPAK_ID" "$@"
+fi
 exec /usr/bin/zoom "$@"

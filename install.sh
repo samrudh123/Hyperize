@@ -6,12 +6,15 @@
 #   ./install.sh packages        Arch: pacman -S packages/pacman.txt    (sudo)
 #                                Ubuntu: apt install packages/apt.txt
 #   ./install.sh build           what the distro doesn't ship, into ~/.local:
-#                                Arch: mpvpaper, file-picker portal, Zen, VS Code,
-#                                yazi plugins (~5 min); Ubuntu: also fonts, yazi,
+#                                both: mpvpaper, file-picker portal, Zen, yazi
+#                                plugins, Catppuccin GTK themes + Papirus-Mocha;
+#                                Arch: also VS Code, YouTube Music, spicetify,
+#                                patched mako (~5 min); Ubuntu: also fonts, yazi,
 #                                Quickshell, nwg-drawer (~20 min)
 #   ./install.sh copy            copy the configs into ~, seed the per-machine
 #                                files (aria2, OBS, spicetify…)
 #   ./install.sh system          systemd user units, zsh as login shell
+#   ./install.sh theme           icon theme, dark/light, apps in the accent
 #   ./install.sh wallpapers      download the wallpapers (wallpapers/fetch.sh)
 #
 # The configs are COPIED, not linked: your ~/.config is yours, and pulling a
@@ -67,8 +70,8 @@ do_packages() {
 do_build() {
     local builds
     case $DISTRO in
-        arch) builds=(yazi mpvpaper termfilechooser zen vscode) ;;
-        *)    builds=(fonts yazi quickshell mpvpaper termfilechooser nwg zen) ;;
+        arch) builds=(yazi mpvpaper termfilechooser zen vscode youtube-music mako spicetify catppuccin) ;;
+        *)    builds=(fonts yazi quickshell mpvpaper termfilechooser nwg zen catppuccin) ;;
     esac
     for b in "${builds[@]}"; do
         say "build: $b"
@@ -156,6 +159,12 @@ do_copy() {
         mkdir -p "$HOME/.config/spicetify"
         cp -r --update=none "$REPO/extras/spicetify/." "$HOME/.config/spicetify/"
         sed -i "s#@HOME@#$HOME#g" "$HOME/.config/spicetify/config-xpui.ini"
+        # no backup on a new machine yet (the repo copy names the ProBook's)
+        sed -i -E '/^\[Backup\]/,$ s/^(version|with)( *=).*/\1\2/' "$HOME/.config/spicetify/config-xpui.ini"
+        # Arch: spotify-launcher keeps Spotify in your home, not /usr/share
+        [ "$DISTRO" = arch ] && sed -i -E \
+            "s#^(spotify_path +=).*#\1 $HOME/.local/share/spotify-launcher/install/usr/share/spotify/#" \
+            "$HOME/.config/spicetify/config-xpui.ini"
         echo "  seeded ~/.config/spicetify"
     fi
     if [ ! -e "$HOME/.gitconfig.local" ]; then
@@ -210,6 +219,9 @@ do_system() {
         systemctl --user enable hyprpolkitagent.service || warn "hyprpolkitagent not enabled"
         # ssh-agent socket ($SSH_AUTH_SOCK in environment.d/ssh-agent.conf)
         systemctl --user enable --now ssh-agent.socket || warn "ssh-agent.socket not enabled"
+        # Ubuntu enables bluetooth on install; Arch leaves it off
+        systemctl is-enabled -q bluetooth.service ||
+            sudo systemctl enable --now bluetooth.service || warn "bluetooth not enabled"
     fi
     systemctl --user enable --now aria2.service || warn "aria2.service did not start"
     systemctl --user enable --now tasks-checkin.timer || true
@@ -218,6 +230,32 @@ do_system() {
     if [ "$(getent passwd "$USER" | cut -d: -f7)" != "$(command -v zsh)" ]; then
         say "making zsh the login shell"
         chsh -s "$(command -v zsh)" || warn "chsh failed; run: chsh -s $(command -v zsh)"
+    fi
+}
+
+# ── theme ───────────────────────────────────────────────────────────────────
+# What a first login would otherwise leave unset until you pick an accent:
+# the icon theme, dark/light, and the apps that follow the accent (GTK3
+# theme, folders, KDE colours, Discord, Spotify, YouTube Music …). --force:
+# app-accent.sh's "already applied" marker is in the repo, so on a new
+# machine it would otherwise skip everything.
+do_theme() {
+    say "theme: icons, dark/light, the apps in the accent"
+    local hypr="$HOME/.config/hypr" accent mode
+    accent=$(cat "$hypr/theme/accent" 2>/dev/null || true)
+    mode=$(/usr/bin/python3 "$hypr/rice-theme.py" mode "$(cat "$hypr/theme/name" 2>/dev/null)" 2>/dev/null || true)
+    if [ -d "$HOME/.local/share/icons/Papirus-Mocha" ]; then
+        gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Mocha'
+    else
+        warn "no Papirus-Mocha icons: run ./install.sh build (build/catppuccin.sh)"
+    fi
+    if [ "$mode" = light ]; then
+        gsettings set org.gnome.desktop.interface color-scheme prefer-light
+    else
+        gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+    fi
+    if [ -n "$accent" ]; then
+        "$hypr/app-accent.sh" "$accent" --force || warn "app-accent.sh failed"
     fi
 }
 
@@ -231,8 +269,9 @@ case "${1:-all}" in
     build)      do_build ;;
     copy)       do_copy ;;
     system)     do_system ;;
+    theme)      do_theme ;;
     wallpapers) do_wallpapers ;;
-    all)        do_packages; do_build; do_copy; do_system; do_wallpapers
+    all)        do_packages; do_build; do_copy; do_system; do_theme; do_wallpapers
                 say "done — log out and pick Hyprland at the login screen" ;;
     *)          sed -n '2,20p' "$0"; exit 1 ;;
 esac

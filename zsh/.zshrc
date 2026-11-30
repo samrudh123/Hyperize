@@ -337,7 +337,14 @@ function fortunefetch() {
   local FF_LOGO=~/.config/fastfetch/ubuntu-small.txt FF_COW=default
   local FF_LOGO_SMALL=~/.config/fastfetch/ubuntu-small.txt FF_COMPACT=${FF_COMPACT:-0}
   local -a FF_ARGS FF_ARGS_SMALL cows FF_QUOTES=("") FF_QUOTES_SHORT=("")
-  [[ -r ~/.config/fastfetch/greeting.env ]] && source ~/.config/fastfetch/greeting.env
+  # greeting-<distro>.env (greeting.py: each distro its own logo) over the
+  # shared greeting.env (Ubuntu's). ID from /etc/os-release, no subprocess.
+  local _ffid=${${(M)${(f)"$(</etc/os-release)"}:#ID=*}#ID=}; _ffid=${_ffid//\"/}
+  if [[ -r ~/.config/fastfetch/greeting-$_ffid.env ]]; then
+    source ~/.config/fastfetch/greeting-$_ffid.env
+  elif [[ -r ~/.config/fastfetch/greeting.env ]]; then
+    source ~/.config/fastfetch/greeting.env
+  fi
   _ff_args=("${FF_ARGS[@]}") _ff_args_small=("${FF_ARGS_SMALL[@]}") _ff_compact_on=$FF_COMPACT
   _ff_art= _ff_art_small= _ff_cow= _ff_cow_small= _ff_size= _ff_shown= _ff_compact=
   [[ -n $FF_LOGO && -r $FF_LOGO ]] && _ff_art="$(<$FF_LOGO)"

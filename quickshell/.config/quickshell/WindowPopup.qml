@@ -177,7 +177,7 @@ PanelPopup {
                         required property int index
                         size: 34
                         text: String(index + 1)
-                        active: pop.valid && pop.ipc.workspace && pop.ipc.workspace.id === index + 1
+                        active: !!(pop.valid && pop.ipc.workspace && pop.ipc.workspace.id === index + 1)
                         activeFg: pop.tint
                         tip: "Move it to workspace " + (index + 1) + " (you stay here)"
                         tipEdge: Edges.Bottom

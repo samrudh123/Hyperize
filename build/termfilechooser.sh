@@ -18,3 +18,10 @@ meson setup build --prefix="$PREFIX" --buildtype=release "${opts[@]}" --wipe 2>/
 # only the portal itself: inih's own unit tests trip the parent's -Werror
 ninja -C build xdg-desktop-portal-termfilechooser
 meson install -C build --no-rebuild --skip-subprojects
+# meson puts the D-Bus-activated unit in ~/.local/lib/systemd/user, which the
+# user manager never searches ("activation request failed: unknown unit" —
+# no dialog opens at all). Link it where it does look: $XDG_DATA_HOME.
+mkdir -p "$PREFIX/share/systemd/user"
+ln -sfn "$PREFIX/lib/systemd/user/xdg-desktop-portal-termfilechooser.service" \
+    "$PREFIX/share/systemd/user/xdg-desktop-portal-termfilechooser.service"
+systemctl --user daemon-reload 2>/dev/null || true

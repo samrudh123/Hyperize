@@ -45,6 +45,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 HOME = Path.home()
 CACHE = HOME / ".cache/yazi-grid"
 FONT = HOME / ".local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf"
+if not FONT.exists():                       # Arch: the ttf-jetbrains-mono-nerd package
+    FONT = Path("/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf")
 YA = HOME / ".local/bin/ya"
 TILE_W, TILE_H = 18, 10           # cells, border included; names get two lines
 

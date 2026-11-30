@@ -47,8 +47,12 @@ MPVPAPER="$HOME/.local/bin/mpvpaper"
 # panscan=1 crops to cover the screen, the video equivalent of swaybg's `fill`
 # input-ipc-server: wallpaper-fullscreen.py pauses through this socket while
 # the CURRENT workspace has a fullscreen window (what -a full got wrong).
+# hwdec/gpu-hwdec-interop=vaapi: decode on the Intel iGPU only. With `auto`
+# on a hybrid laptop, mpv loads its CUDA interop at start — that opens
+# /dev/nvidia-uvm and keeps the dGPU awake (D0, not D3cold) for as long as
+# the wallpaper runs. On an Intel-only laptop auto picked vaapi anyway.
 MPV_SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/mpvpaper.sock"
-MPV_OPTS="no-audio loop hwdec=auto-safe panscan=1.0 input-ipc-server=$MPV_SOCK"
+MPV_OPTS="no-audio loop hwdec=vaapi gpu-hwdec-interop=vaapi panscan=1.0 input-ipc-server=$MPV_SOCK"
 
 is_video() {
     case "${1,,}" in

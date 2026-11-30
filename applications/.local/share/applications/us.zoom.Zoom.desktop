@@ -1,0 +1,9 @@
+[Desktop Entry]
+# Hides the Zoom Flatpak's own entry (Arch): Zoom.desktop next to this file
+# launches it through ~/.config/hypr/zoom.sh (rice dark/light mode + portal
+# file dialogs) and owns the zoommtg:// links. A no-op where Zoom is the .deb.
+Type=Application
+Name=Zoom Workplace
+Exec=/home/samrudh/.config/hypr/zoom.sh %U
+NoDisplay=true
+Hidden=true

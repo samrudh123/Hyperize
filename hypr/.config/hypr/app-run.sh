@@ -6,7 +6,7 @@
 #
 #   spotify        /usr/bin/spotify (Ubuntu .deb) · /usr/bin/spotify-launcher (Arch) · com.spotify.Client
 #   vesktop        /usr/bin/vesktop · dev.vencord.Vesktop
-#   youtube-music  /usr/bin/youtube-music · com.github.th_ch.youtube_music
+#   youtube-music  /usr/bin/youtube-music (Ubuntu .deb) · ~/.local/bin/youtube-music (Arch, build/youtube-music.sh)
 #   zoom           /usr/bin/zoom · us.zoom.Zoom
 #   brave          /usr/bin/brave-browser · /usr/bin/brave · com.brave.Browser
 #
@@ -18,7 +18,7 @@ app=${1:-}
 case $app in
     spotify)       native="/usr/bin/spotify /usr/bin/spotify-launcher"; flat=com.spotify.Client ;;
     vesktop)       native="/usr/bin/vesktop";       flat=dev.vencord.Vesktop ;;
-    youtube-music) native="/usr/bin/youtube-music"; flat=com.github.th_ch.youtube_music ;;
+    youtube-music) native="/usr/bin/youtube-music $HOME/.local/bin/youtube-music"; flat=com.github.th_ch.youtube_music ;;
     zoom)          native="/usr/bin/zoom";          flat=us.zoom.Zoom ;;
     brave)         native="/usr/bin/brave-browser /usr/bin/brave"; flat=com.brave.Browser ;;
     *) echo "usage: app-run.sh spotify|vesktop|youtube-music|zoom|brave [args…]" >&2; exit 2 ;;

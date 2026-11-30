@@ -61,7 +61,6 @@ STATE="$HOME/.config/hypr/theme/app-accent"
 SPICETIFY="$HOME/.spicetify/spicetify"
 SPICE_INI="$HOME/.config/spicetify/Themes/catppuccin/color.ini"
 YTM_CSS="$HOME/.config/YouTube Music/themes/catppuccin-mocha.css"
-VESKTOP_QCSS="$HOME/.config/vesktop/settings/quickCss.css"
 
 name=$(/usr/bin/python3 "$RICE" nearest "$hex" "$THEME_ID")
 

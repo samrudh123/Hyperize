@@ -1,0 +1,50 @@
+diff --git a/notification.c b/notification.c
+index b556c1d..e7a30f2 100644
+--- a/notification.c
++++ b/notification.c
+@@ -270,6 +270,36 @@ char *format_hidden_text(char variable, bool *markup, void *data) {
+ 	return NULL;
+ }
+ 
++// Pango markup has no <br>, so a body containing one (KDE Connect joins a
++// chat's messages with <br/>) fails to parse and is shown raw. Turn <br>,
++// <br/> and <br /> (any case) into a newline, which Pango keeps as a break.
++static char *br_to_newline(const char *s) {
++	char *out = strdup(s);
++	if (out == NULL) {
++		return NULL;
++	}
++	char *w = out;
++	while (*s != '\0') {
++		if (s[0] == '<' && (s[1] == 'b' || s[1] == 'B') && (s[2] == 'r' || s[2] == 'R')) {
++			const char *t = s + 3;
++			while (*t == ' ') {
++				t++;
++			}
++			if (*t == '/') {
++				t++;
++			}
++			if (*t == '>') {
++				*w++ = '\n';
++				s = t + 1;
++				continue;
++			}
++		}
++		*w++ = *s++;
++	}
++	*w = '\0';
++	return out;
++}
++
+ char *format_notif_text(char variable, bool *markup, void *data) {
+ 	struct mako_notification *notif = data;
+ 	switch (variable) {
+@@ -281,7 +311,7 @@ char *format_notif_text(char variable, bool *markup, void *data) {
+ 		return strdup(notif->summary);
+ 	case 'b':
+ 		*markup = notif->style.markup;
+-		return strdup(notif->body);
++		return *markup ? br_to_newline(notif->body) : strdup(notif->body);
+ 	case 'g':
+ 		return mako_asprintf("%d", notif->group_count);
+ 	}

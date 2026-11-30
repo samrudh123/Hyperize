@@ -16,9 +16,9 @@ pipewire pipewire-pulse pipewire-alsa wireplumber
 power-profiles-daemon tailscale
 
 # --- wayland tools used by the scripts --------------------------------------
-grim slurp wl-clipboard cliphist wf-recorder
+grim slurp wl-clipboard cliphist wf-recorder socat
 brightnessctl playerctl pavucontrol libnotify jq imagemagick 7zip
-blueman network-manager-applet kdeconnect
+blueman bluez-utils network-manager-applet kdeconnect
 
 # --- apps -------------------------------------------------------------------
 ghostty neovim nautilus btop obs-studio aria2 ffmpeg poppler glow fastfetch zathura zathura-pdf-poppler swayimg
@@ -27,6 +27,7 @@ firefox kdenlive spotify-launcher flatpak
 
 # --- python used by the scripts ----------------------------------------------
 python python-gobject gtk3 gtk4 gtk-layer-shell python-pillow python-websockets python-numpy python-cairo
+python-fonttools qt6-imageformats
 
 # --- shell --------------------------------------------------------------------
 zsh zsh-autosuggestions zsh-syntax-highlighting zoxide starship

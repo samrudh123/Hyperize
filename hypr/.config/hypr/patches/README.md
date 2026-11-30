@@ -4,6 +4,20 @@ Patches applied to software built from source into `~/.local/bin`. They are kept
 here because a rebuild from a fresh upstream checkout loses them silently — the
 program still compiles and runs, it just quietly goes back to upstream behaviour.
 
+## mako-1.11.0-br.patch (Arch; `build/mako.sh`)
+
+`<br>` in a notification body becomes a line break. KDE Connect relays a chat
+from the phone as HTML: `<b>` around each sender and `<br/>` between messages.
+mako renders with Pango markup, which has `<b>` but no `<br>`, so any body
+containing one failed to parse and was shown raw (`<br/>`, `&quot;` and all).
+`markup=0` would also avoid it, but loses the bold names — this keeps the
+popups looking as they did on Ubuntu.
+
+The patch is in `format_notif_text()` (`%b`): with markup on, `<br>`, `<br/>`
+and `<br />` (any case) are replaced by `\n` before Pango sees the body.
+`build/mako.sh` builds the installed package's version into `~/.local/bin`
+(first on Hyprland's PATH); re-run it after a pacman mako update.
+
 ## nwg-drawer-0.7.5-context-menu.patch
 
 Gives the app grid (`SUPER+D`) a real right-click context menu.

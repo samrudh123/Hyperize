@@ -3,6 +3,7 @@
 format = """
 [](surface0)\
 $os\
+${custom.archlogo}\
 $username\
 [](bg:accent fg:surface0)\
 $directory\
@@ -48,11 +49,23 @@ accent_low  = "56"
 [os]
 disabled = false
 style = "bg:surface0 fg:text"
-format = '[ $symbol]($style)'
+# () = shown only when there is a symbol: Arch's is "" — custom.archlogo
+# below draws it instead, in Arch blue (one style per module, so the
+# Ubuntu glyph keeps the text colour on the other laptop)
+format = '([ $symbol]($style))'
 
 [os.symbols]
+Arch = ""
 Ubuntu = ""
 Linux  = ""
+
+# Arch Linux's logo, in Arch blue, before the user name. Only on Arch:
+# /etc/arch-release exists there (one `test` per prompt).
+[custom.archlogo]
+when = "test -e /etc/arch-release"
+shell = ["sh"]
+style = "bg:surface0 fg:#1793d1"
+format = '[ ]($style)'
 
 [username]
 show_always = true
