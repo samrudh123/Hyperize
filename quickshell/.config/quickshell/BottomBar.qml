@@ -5,11 +5,12 @@
 //         prompt, the ⌃ chevron: the players deck (PlayersPopup — SUPER+M)
 // centre: focus timer, weather, news (slides aside, or hides, when the sides
 //         leave no room)
-// right:  phone (KDE Connect), Tailscale | downloads (only while there are
+// right:  phone (KDE Connect), Tailscale, drives (only while a pendrive /
+//         SD card / disk image is attached) | downloads (only while there are
 //         any), tasks, keep-awake, power profile, wallpaper
 //
 // `qs ipc call bottombar toggle|open|close` (bottom-bar.sh) hides it;
-// `qs ipc call bottombar menu phone|tailscale|focus` opens a pill's menu;
+// `qs ipc call bottombar menu phone|tailscale|focus|drives` opens a pill's menu;
 // `qs ipc call players toggle|open|close` the players deck.
 import QtQuick
 import Quickshell
@@ -124,9 +125,9 @@ PanelWindow {
         function toggle(): void { BarState.bottomShown = !BarState.bottomShown; }
         function open(): void { BarState.bottomShown = true; }
         function close(): void { BarState.bottomShown = false; }
-        // a pill's menu, for keybinds: phone | tailscale | focus
+        // a pill's menu, for keybinds: phone | tailscale | focus | drives
         function menu(name: string): void {
-            const p = { phone: phonePill, tailscale: tsPill, focus: focusPill }[name];
+            const p = { phone: phonePill, tailscale: tsPill, focus: focusPill, drives: drivesPill }[name];
             if (p) { BarState.bottomShown = true; p.toggleMenu(); }
             else if (name === "downloads" && downloads.shown) { BarState.bottomShown = true; dlPop.toggle(); }
         }
@@ -415,11 +416,12 @@ PanelWindow {
         // devices: the phone and the tailnet
         Island {
             anchors.verticalCenter: parent.verticalCenter
-            visible: phonePill.shown || tsPill.shown
+            visible: phonePill.shown || tsPill.shown || drivesPill.shown
             spacing: 0
 
             PhonePill { id: phonePill }
             TailscalePill { id: tsPill }
+            DrivesPill { id: drivesPill }
         }
 
         Island {
