@@ -72,11 +72,23 @@ def plan(args):
     return os.getcwd(), files
 
 
+def order_args(exe):
+    """Keep our list's order (it starts at the opened file). swayimg 4.x
+    (Ubuntu) takes --order=none; 5.x (Arch) dropped the option — its order
+    is the Lua setting imagelist.order (since 5.5)."""
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=5).stdout
+        major = int(re.search(r"(\d+)\.\d+", out).group(1))
+    except (OSError, subprocess.SubprocessError, AttributeError, ValueError):
+        major = 0
+    return ["-e", 'swayimg.imagelist.order = "none"'] if major >= 5 else ["--order=none"]
+
+
 def main():
     exe = shutil.which("swayimg")
     if not exe:
         subprocess.run(["notify-send", "-a", "Images", "swayimg is not installed",
-                        "sudo apt install swayimg"])
+                        "Install the swayimg package (apt / pacman)"])
         os.execvp("loupe", ["loupe", *sys.argv[1:]])
     cwd, entries = plan(sys.argv[1:])
     if not entries:
@@ -92,7 +104,7 @@ def main():
                 os.unlink(os.path.join(STATE, name))
             except OSError:
                 pass
-    proc = subprocess.Popen([exe, "--order=none", *("exec://" + e for e in entries)],
+    proc = subprocess.Popen([exe, *order_args(exe), *("exec://" + e for e in entries)],
                             cwd=cwd, env=env)
     try:
         return proc.wait()

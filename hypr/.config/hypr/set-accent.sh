@@ -140,6 +140,7 @@ zen-userContent.css	.zen/imported-firefox/chrome/userContent.css
 ghostty-config	.config/ghostty/config
 zathurarc	.config/zathura/zathurarc
 swayimg-config	.config/swayimg/config
+swayimg-init.lua	.config/swayimg/init.lua
 EOF
 }
 
