@@ -208,11 +208,14 @@ Singleton {
     // waybar's "reverse-scrolling" undid it so a swipe up = up, like the wheel.
     // Hyprland does not send wl_pointer.axis_relative_direction, so Qt never
     // sets `inverted`: the touchpad has to be recognised instead. Qt gives a
-    // mouse wheel no pixelDelta and no scroll phase, and a touchpad (axis
-    // source "finger") both — see qwaylandinputdevice.cpp, hasPixelDelta().
+    // touchpad (axis source "finger") a scroll phase: Qt opens a ScrollBegin
+    // only for sources that end with axis_stop (finger / continuous), never
+    // for a wheel — qwaylandinputdevice.cpp, isDefinitelyTerminated(). Not
+    // pixelDelta: Qt 6.12 (Arch) fills it in for a mouse wheel too, which made
+    // the wheel count as a touchpad and scroll the pills backwards.
     // Returns the vertical delta (120 = one wheel notch, up positive).
     function wheelDelta(wheel) {
-        const touchpad = wheel.pixelDelta.y !== 0 || wheel.phase !== Qt.NoScrollPhase;
+        const touchpad = wheel.phase !== Qt.NoScrollPhase;
         return wheel.inverted || touchpad ? -wheel.angleDelta.y : wheel.angleDelta.y;
     }
 

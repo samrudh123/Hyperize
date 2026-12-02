@@ -102,10 +102,17 @@ GLYPHS = {
     "discord":                ("md-discord", "lavender"),
     "spotify":                ("md-spotify", "green"),
     "Spotify":                ("md-spotify", "green"),
+    "spotify-launcher":       ("md-spotify", "green"),        # Arch's desktop id
+    "nvim":                   ("linux-neovim", "green"),      # Neovim's own logo
+    "org.pwmt.zathura":       ("md-file_pdf_box", "red"),     # no Zathura glyph: what it opens
+    "org.pwmt.zathura-pdf-poppler": ("md-file_pdf_box", "red"),
     "dev.local.btop":         ("md-gauge", "teal"),
     "btop":                   ("md-gauge", "teal"),
     "com.obsproject.Studio":  ("md-record_rec", "red"),
     "org.kde.kdenlive":       ("linux-kdenlive", "sky"),
+    "org.kde.kdeconnect.app": ("md-cellphone_link", "flamingo"),  # the bars' phone glyph, linked
+    "org.kde.kdeconnect.nonplasma": ("md-cellphone_link", "flamingo"),
+    "org.kde.kdeconnect.daemon": ("md-cellphone_link", "flamingo"),
     "JDownloader":            ("md-download", "yellow"),
     "brave-browser":          ("md-web", "maroon"),
     "Brave-browser":          ("md-web", "maroon"),

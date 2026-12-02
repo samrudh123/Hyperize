@@ -175,7 +175,11 @@ MODULES = [
     ("font", "Font", "desktop", 0xF06D6, "font", False, {}),
     ("cursor", "Cursor", "desktop", 0xF037D, "cursor", False, {}),
     ("display", "Display", "desktop", 0xF037A, "display", True, {}),
-    ("cpu", "CPU", "hardware", 0xF0EE0, "cpu", True, {"showPeCoreCount": True}),
+    # base–turbo clock ("2.30–4.60 GHz"): fastfetch alone shows the turbo
+    # max, which reads as double the advertised speed; {core-types} keeps the
+    # P/E/LPE split on hybrid CPUs (the ProBook's Core Ultra)
+    ("cpu", "CPU", "hardware", 0xF0EE0, "cpu", True,
+     {"showPeCoreCount": True, "format": "{name} ({core-types}) @ {?freq-base}{freq-base~0,4}–{?}{freq-max}"}),
     ("gpu", "GPU", "hardware", 0xF08AE, "gpu", True, {}),
     ("memory", "Memory", "hardware", 0xF035B, "memory", True, {}),
     ("swap", "Swap", "hardware", 0xF04E1, "swap", False, {}),

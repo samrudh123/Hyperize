@@ -187,6 +187,9 @@ def dispatch_to_lua(name, arg=""):
         return f"{d}workspace.toggle_special({q(arg) if arg else ''})"
     if name == "togglesplit":
         return f'{d}layout("togglesplit")'
+    if name == "movecursor":                        # movecursor X Y (layout px)
+        xs, ys = arg.split()
+        return f"{d}cursor.move({table(x=xs, y=ys)})"
     if name == "pass":
         return f"{d}pass({table(window=_sel(arg))})"
     if name == "dpms":

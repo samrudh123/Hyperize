@@ -5,10 +5,11 @@
 // loaded into every browser window by rice-live.cfg (the autoconfig, see
 // README.md), makes those behave like the desktop's workspaces:
 //
-//   Ctrl+T            new tile IN this workspace (a blank one too), where the cursor is: like
-//                     Hyprland's dwindle, it splits the tile under the cursor
-//                     (side by side if wider than tall, else stacked) and takes
-//                     the cursor's half; then the URL bar has focus
+//   Ctrl+T            new tile IN this workspace (a blank one too), like a new
+//                     window in Hyprland's dwindle: the focused tile splits, the
+//                     directions strictly alternating (side by side, then stacked,
+//                     then side by side…) and the new one goes on the side the
+//                     cursor is on; then the URL bar has focus
 //   Alt+N             go to the next EMPTY workspace (a new-tab page). There is
 //                     only ever one: an empty workspace you leave is closed, so
 //                     you cannot reach a second one until you search in this one
@@ -34,7 +35,8 @@
 //                     switching workspace crossfades (workspacesIn / workspacesOut)
 //   Alt+arrows, Alt+H/J/K/L   focus the tile in that direction  (SUPER+arrows)
 //   Alt+Shift+arrows  move the tile that way, dwindle's movewindow (SUPER+SHIFT+arrows)
-//   Alt+Ctrl+arrows   resize the tile 40 px: → ↓ grow, ← ↑ shrink (SUPER+CTRL+arrows)
+//   Alt+Ctrl+arrows   move the nearest divider 40 px that way, like resizeactive
+//                     (SUPER+CTRL+arrows): → on a right-hand tile shrinks it
 //                     (the arrow keys only act inside a split view: on a lone tab
 //                     Ctrl+Alt+←/→ stay Zen's space switch)
 //   Ctrl+← / Ctrl+→   back / forward (customKeys.json rebinds goBackKb/goForwardKb
@@ -43,6 +45,10 @@
 //                     word jump, in the page and in the URL bar
 //   Alt+T             flip the focused tile's split row ↔ column (togglesplit)
 //   Ctrl+W            closes the focused tile (Zen's own; the others re-tile)
+//   Zen's own splits  dwindle too: "Split tabs" / Ctrl+Alt+G spiral instead of a
+//                     grid, and a tab added to a split ("Open link in split view",
+//                     Glance's split, a drop on a tile) splits one tile, not the
+//                     outer row. Ctrl+Alt+V / H and edge drops stay Zen's (explicit)
 //
 // Picker (Alt+Tab): cards in tab-list order, numbered like Alt+1 … Alt+0, the
 // one you are on selected, and a "+" card at the end for the next empty one.
@@ -189,6 +195,7 @@
     if (order.length < 2 || i < 0) return;
     const t = order[(i + dir + order.length) % order.length];
     gBrowser.selectedTab = t;
+    warpTo(t);
     setTimeout(() => t.linkedBrowser.focus(), 0);
   }
 
@@ -203,6 +210,12 @@
       if (r) return r;
     }
     return null;
+  }
+
+  function findNode(node, target) {
+    if (!node) return false;
+    if (node === target) return true;
+    return !!node.children && node.children.some((c) => findNode(c, target));
   }
 
   // every leaf's rectangle as fractions of the whole view
@@ -223,11 +236,23 @@
   }
 
   // the page area, in window (client) pixels
+  // In a split Zen grows the panel (here 9 px up and right) and gives every
+  // tile that much margin as the gap; take it back off, so the area the tiles
+  // are laid out on is the one you see (the same as a lone tab's) and a
+  // tile's middle is its visible middle — dwindle decides sides by it.
   function panelRect() {
     const p = document.getElementById("tabbrowser-tabpanels");
     const r = p ? p.getBoundingClientRect() : null;
-    return r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height }
-      : { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
+    if (!r || !(r.width > 0)) return { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
+    const out = { x: r.left, y: r.top, w: r.width, h: r.height };
+    const c = p.getAttribute("zen-split-view") === "true" &&
+      [...p.children].find((e) => e.classList.contains("browserSidebarContainer") && e.getAttribute("zen-split") === "true");
+    if (c) {
+      const cs = getComputedStyle(c);
+      const m = ["Top", "Right", "Bottom", "Left"].map((k) => parseFloat(cs["margin" + k]) || 0);
+      out.x += m[3]; out.y += m[0]; out.w -= m[1] + m[3]; out.h -= m[0] + m[2];
+    }
+    return out;
   }
 
   function panelSize() {
@@ -246,14 +271,162 @@
     return (pt && list.find((r) => pt.x >= r.x && pt.x < r.x + r.w && pt.y >= r.y && pt.y < r.y + r.h)) || null;
   }
 
-  // Hyprland's dwindle placement (force_split 0, split_width_multiplier 1):
-  // the tile splits side by side when it is wider than tall, else stacked,
-  // and the new one takes the half the point (the cursor) is in. No point →
-  // right / bottom.
-  function placeAt(r, pt) {
-    const wide = r.w > r.h;
-    if (!pt) return wide ? "right" : "bottom";
-    return wide ? (pt.x < r.x + r.w / 2 ? "left" : "right") : (pt.y < r.y + r.h / 2 ? "top" : "bottom");
+  // ── Hyprland's dwindle, on Zen's split tree ──
+  //
+  // A port of Hyprland 0.57's DwindleAlgorithm.cpp with this desktop's
+  // settings (use_active_for_splits, force_split 0, split_width_multiplier 1,
+  // default_split_ratio 1, preserve_split, smart_resizing, no smart_split):
+  //   new tile   the FOCUSED tile is replaced by a two-way split of itself and
+  //              the new one; the new one goes first (left / top) when the
+  //              cursor is before the tile's middle on that axis — wherever
+  //              the cursor is, even outside the tile — else second
+  //   direction  STRICT ALTERNATION (the user's choice, 2026-12-01): a split
+  //              runs the other way to the split the tile is in — a lone tab
+  //              splits side by side, its halves stacked, those side by side…
+  //              Hyprland picks it from the tile's shape instead (wider than
+  //              tall = side by side), which alternates on a full screen but
+  //              not in a short, wide Zen window; this alternates in any window
+  //   close      the tile's partner takes over their whole split
+  //   resize     moves the nearest divider on that axis (its split's ratio)
+  //   move       take the tile out, put it back at a point 1 px past its edge
+  //              (or swap with a lone partner it is moving toward)
+  // Zen's own tree folds a split into a same-direction parent (A | (B | C)
+  // becomes A | B | C); that looks the same but closes and resizes
+  // differently, so the tree here stays binary like Hyprland's.
+  // Side by side for a tile in g (no split yet: g null) — the other way to
+  // the split it sits in. `skip`: a tile about to come out of the tree (a
+  // drag), whose partner then takes its parent's place.
+  function splitRow(g, tab, skip) {
+    const leaf = g && findLeaf(g.layoutTree, tab);
+    let p = leaf && leaf.parent;
+    if (p && skip && p.children.length === 2 && p.children.some((c) => !c.children && c.tab === skip)) p = p.parent;
+    return !p || p.direction !== "row";
+  }
+
+  // the side of rect r a new tile takes: `row` = side by side; the point
+  // (the cursor) before r's middle on that axis = first, else second
+  function placeAt(r, pt, row) {
+    if (!pt) return row ? "right" : "bottom";
+    return row ? (pt.x < r.x + r.w / 2 ? "left" : "right") : (pt.y < r.y + r.h / 2 ? "top" : "bottom");
+  }
+
+  // Zen's node classes aren't globals: hookSplitter borrows them
+  let SplitNode = null, SplitLeaf = null;
+
+  // replace leaf `target` of g's tree by a split of it and the (detached) `leaf`
+  function dwindleInsert(g, target, leaf, side) {
+    const row = side === "left" || side === "right";
+    const first = side === "left" || side === "top";
+    const n = new SplitNode(row ? "row" : "column", target.sizeInParent);
+    const p = target.parent;
+    if (p) {
+      p.children[p.children.indexOf(target)] = n;
+      n.parent = p;
+    } else {
+      g.layoutTree = n;
+      n.parent = null;
+    }
+    target.sizeInParent = 50;
+    leaf.sizeInParent = 50;
+    n.children = first ? [leaf, target] : [target, leaf];  // the setter re-parents
+    if (!entered.has(target.tab)) enter(target.tab);
+    enter(leaf.tab);
+  }
+
+  // take `leaf` out of g's tree: its partner takes the parent's place (a split
+  // Zen made with more than two tiles shares the room out instead)
+  function dwindleRemove(g, leaf) {
+    const p = leaf.parent;
+    if (!p) return;
+    if (p.children.length > 2) {
+      const k = 100 / (100 - leaf.sizeInParent);
+      const kids = p.children.filter((c) => c !== leaf);
+      kids.forEach((c) => (c.sizeInParent *= k));
+      p.children = kids;
+    } else {
+      const sib = p.children.find((c) => c !== leaf);
+      sib.sizeInParent = p.sizeInParent;
+      const gp = p.parent;
+      if (gp) {
+        gp.children[gp.children.indexOf(p)] = sib;
+        sib.parent = gp;
+      } else {
+        g.layoutTree = sib;
+        sib.parent = null;
+        sib.positionToRoot = null;
+      }
+    }
+    leaf.parent = null;
+  }
+
+  // Hyprland warps the pointer to a window's middle when the KEYBOARD focuses
+  // or moves it (cursor:no_warps off) — not on resize, close or a new window —
+  // and the next new tile's side follows from there. That middle is the
+  // window's, inside the gaps: gaps_in only on edges shared with another
+  // tile, so a tile on the left (top) edge has it half a pixel left of (above)
+  // the tile's middle and the next tile opens left of (above) it. The pointer
+  // really moves (so focus-follows-mouse doesn't snap back); the exact point
+  // is kept here, as the pointer itself only lands on a whole pixel.
+  let GAPS_IN = 1, warpPt = null;
+  // a tile's window box: gaps_in off each edge it shares with another tile
+  function windowBox(r) {
+    const P = panelRect();
+    const l = r.x <= P.x + 0.5 ? 0 : GAPS_IN, t = r.y <= P.y + 0.5 ? 0 : GAPS_IN;
+    const rr = r.x + r.w >= P.x + P.w - 0.5 ? 0 : GAPS_IN, b = r.y + r.h >= P.y + P.h - 0.5 ? 0 : GAPS_IN;
+    return { x: r.x + l, y: r.y + t, w: r.w - l - rr, h: r.h - t - b };
+  }
+  function warpTo(tab) {
+    try {
+      const g = groupOf(tab), r = g && tilePx(g).find((q) => q.tab === tab);
+      if (!r) return;
+      const wb = windowBox(r);
+      const pt = { x: wb.x + wb.w / 2, y: wb.y + wb.h / 2 };
+      lastMouse = warpPt = pt;
+      hyprctl(["-j", "activewindow"]).then((out) => {
+        const w = out && JSON.parse(out);
+        // only this Zen's own window (a hidden or headless one must not move it)
+        if (w && w.at && w.pid === Services.appinfo.processID && warpPt === pt)
+          return hyprctl(["dispatch", "movecursor", String(Math.round(w.at[0] + pt.x)), String(Math.round(w.at[1] + pt.y))]);
+      }).catch(log);
+    } catch (e) { log(e); }
+  }
+
+  // hyprctl through ~/.local/bin's shim when there is one (it turns
+  // `dispatch movecursor` into Lua on 0.57; on 0.53 it passes through)
+  async function hyprctl(args) {
+    const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+    const shim = Services.dirsvc.get("Home", Ci.nsIFile);
+    for (const part of [".local", "bin", "hyprctl"]) shim.append(part);
+    const proc = await Subprocess.call({ command: shim.exists() ? shim.path : "/usr/bin/hyprctl", arguments: args });
+    let out = "", chunk;
+    while ((chunk = await proc.stdout.readString())) out += chunk;
+    return (await proc.wait()).exitCode === 0 ? out : null;
+  }
+  hyprctl(["-j", "getoption", "general:gaps_in"]).then((out) => {
+    const o = out && JSON.parse(out), v = o && (o.css ? parseFloat(o.css) : o.int);
+    if (Number.isFinite(v)) GAPS_IN = v;
+  }).catch(() => {});
+
+  // Hyprland keeps its tiles in the order they entered the layout (a moved
+  // tile re-enters: taken out and put back) and on a tie — a point on the
+  // line between two tiles — the earlier one wins
+  const entered = new WeakMap();
+  let enteredN = 0;
+  function enter(tab) { entered.set(tab, ++enteredN); }
+  const age = (tab) => entered.get(tab) || 0;
+
+  // Hyprland's getClosestNode: the tile nearest the point (0 inside it, or on its edge)
+  function closest(list, pt) {
+    const d = (r) => {
+      const dx = Math.max(r.x - pt.x, 0, pt.x - (r.x + r.w)), dy = Math.max(r.y - pt.y, 0, pt.y - (r.y + r.h));
+      return dx * dx + dy * dy;
+    };
+    let best = null, bd = Infinity;
+    for (const r of list) {
+      const v = d(r);
+      if (v < bd - 1e-6 || (Math.abs(v - bd) <= 1e-6 && age(r.tab) < age(best.tab))) { best = r; bd = v; }
+    }
+    return best;
   }
 
   // a node's rectangle (fractions of the view), for resizing
@@ -273,22 +446,16 @@
 
   // where the cursor last was over this window (client px); null once it leaves
   let mouse = null;
+  // where it last was at all: Hyprland places a new tile by the cursor even
+  // when the cursor is off the tile (or off the page, on the sidebar / toolbar)
+  let lastMouse = null;
 
-  // Zen wants no node with the same direction as its parent and no node with
-  // one child; fold those away after we rearrange things.
+  // No node may have one child (or none); fold those away after we rearrange
+  // things. Same-direction nesting stays: that is dwindle's binary tree.
   function normalize(g) {
     const fix = (node) => {
       if (!node.children) return node;
-      const kids = [];
-      for (let c of node.children) {
-        c = fix(c);
-        if (c.children && c.direction === node.direction) {
-          for (const cc of c.children) {
-            cc.sizeInParent *= c.sizeInParent / 100;
-            kids.push(cc);
-          }
-        } else kids.push(c);
-      }
+      const kids = node.children.map(fix).filter((c) => c.children ? c.children.length : c.tab);
       if (kids.length === 1) {
         kids[0].sizeInParent = node.sizeInParent;
         return kids[0];
@@ -323,19 +490,29 @@
     else if (!anchor.pinned && tab.pinned) gBrowser.unpinTab(tab);
     const g = groupOf(anchor);
     if (!g) {
+      if (!entered.has(anchor)) enter(anchor);
+      enter(tab);
       const first = side === "left" || side === "top";
       sp.splitTabs(first ? [tab, anchor] : [anchor, tab],
                    side === "left" || side === "right" ? "vsep" : "hsep", first ? 0 : 1);
       return;
     }
-    sp.splitTabs([anchor, tab], undefined, 1);           // appended to the root…
+    ownSplit++;                                             // (placed here, not by hookSplitter)
+    try { sp.splitTabs([anchor, tab], undefined, 1); }      // appended to the root…
+    finally { ownSplit--; }
     const g2 = groupOf(tab);
     if (!g2) return;
     const leaf = findLeaf(g2.layoutTree, tab);
     if (!leaf || !findLeaf(g2.layoutTree, anchor)) return;
-    sp.removeNode(leaf);                                    // …so re-home it
-    sp.splitIntoNode(findLeaf(g2.layoutTree, anchor), leaf, side, 0.5);
+    dwindleRemove(g2, leaf);                                // …so re-home it
+    dwindleInsert(g2, findLeaf(g2.layoutTree, anchor), leaf, side);
     relayout(g2);
+  }
+
+  // the side a new tile takes next to `anchor` (Hyprland: by the cursor, wherever it is)
+  function sideFor(g, anchor) {
+    const r = tilePx(g, anchor).find((q) => q.tab === anchor);
+    return placeAt(r, lastMouse, splitRow(g, anchor));
   }
 
   function full(g) {
@@ -344,6 +521,117 @@
       return true;
     }
     return false;
+  }
+
+  // ── Zen's own ways of splitting, made dwindle too ──
+  //
+  // Ctrl+T, links and Alt+drag place their tiles above. Zen's own split
+  // commands lay tiles out their own way: "Split tabs" / Ctrl+Alt+G build a
+  // fixed grid (3 tabs = a column + a tile, 4 = 2×2), and adding a tab to a
+  // split that exists ("Open link in split view", Glance's split button, a tab
+  // dropped on the middle of a tile or on a split's tab in the sidebar) just
+  // appends it to the outermost row: A | B | C | D, never alternating. So:
+  //   calculateLayoutTree(tabs, "grid")  the tabs as if opened one after
+  //       another, each splitting the one before it on its right / bottom
+  //       (side by side if wider than tall, else stacked): dwindle's spiral
+  //   addTabToSplit(tab, root)           the tab splits ONE tile: the one it
+  //       was dropped on, else the one you were on (Hyprland's
+  //       use_active_for_splits), on the cursor's half when the cursor is over
+  //       it, else right / bottom by its shape
+  // Ctrl+Alt+V / Ctrl+Alt+H (all side by side / all stacked) and a drop on an
+  // edge of the view (wraps the whole split) are explicit, so they stay Zen's.
+  let ownSplit = 0;               // insertTile places the tab itself
+  let dropPt = null;              // where a tab is being dropped (moveTabToSplitView)
+  let lastAdded = null;           // several tabs added at once: each splits the one before
+
+  // several tabs split at once = opened one after another, each splitting
+  // the one before it (the newest is the focused one), sides by the cursor
+  function dwindleTree(tabs) {
+    const g = { layoutTree: new SplitLeaf(tabs[0], undefined) };
+    enter(tabs[0]);
+    for (let i = 1; i < tabs.length; i++) {
+      const prev = findLeaf(g.layoutTree, tabs[i - 1]);
+      const r = tilePx(g).find((q) => q.tab === tabs[i - 1]);
+      dwindleInsert(g, prev, new SplitLeaf(tabs[i], 50), placeAt(r, lastMouse, splitRow(g, tabs[i - 1])));
+    }
+    return g.layoutTree;
+  }
+
+  function hookSplitter() {
+    const sp = S();
+    if (!sp || sp.riceTilesHooked) return;
+    sp.riceTilesHooked = true;
+
+    const calc = sp.calculateLayoutTree;
+    // a tree of two stand-ins hands over Zen's node classes
+    const proto = calc.call(sp, [{}, {}], "vsep");
+    SplitNode = proto.constructor;
+    SplitLeaf = proto.children[0].constructor;
+
+    sp.calculateLayoutTree = function (tabs, gridType) {
+      try {
+        if (gridType === "grid" && tabs && tabs.length >= 2) return dwindleTree(tabs);
+      } catch (e) { log(e); }
+      return calc.apply(this, arguments);
+    };
+
+    // Zen's own removals (closing a tile, taking it out of the split) keep the
+    // tree binary too: Zen would fold the partner into a same-direction parent
+    const remove = sp.removeNode;
+    sp.removeNode = function (toRemove) {
+      try {
+        const p = toRemove && toRemove.parent;
+        if (p && p.children.length === 2) {
+          const g = this._data.find((d) => findNode(d.layoutTree, p));
+          if (g) {
+            this._removeNodeSplitters(toRemove, true);
+            this._removeNodeSplitters(p, false);
+            const gp = p.parent;
+            dwindleRemove(g, toRemove);
+            return gp || g.layoutTree;
+          }
+        }
+      } catch (e) { log(e); }
+      return remove.apply(this, arguments);
+    };
+
+    const add = sp.addTabToSplit;
+    sp.addTabToSplit = function (tab, splitNode, prepend = true) {
+      const g = !ownSplit && splitNode && splitNode.children && this._data.find((d) => d.layoutTree === splitNode);
+      // dropped on an edge of the view: Zen wraps the whole split (3 arguments)
+      if (!g || (dropPt && arguments.length >= 3)) return add.apply(this, arguments);
+      try {
+        const list = tilePx(g).filter((r) => r.tab !== tab);
+        if (!list.length) return add.apply(this, arguments);
+        let target = dropPt && closest(list, dropPt);
+        let pt = dropPt;
+        if (!target) {
+          const prev = lastAdded && lastAdded.g === g && list.find((r) => r.tab === lastAdded.tab);
+          target = prev || list.reduce((a, b) => (recency(b.tab) > recency(a.tab) ? b : a));
+          pt = lastMouse;
+        }
+        add.call(this, tab, splitNode, false);
+        const leaf = findLeaf(g.layoutTree, tab);
+        if (!leaf || !findLeaf(g.layoutTree, target.tab)) return undefined;
+        dwindleRemove(g, leaf);
+        dwindleInsert(g, findLeaf(g.layoutTree, target.tab), leaf, placeAt(target, pt, splitRow(g, target.tab)));
+        lastAdded = { g, tab };
+        Promise.resolve().then(() => { lastAdded = null; });
+        return undefined;
+      } catch (e) {
+        log(e);
+        if (!findLeaf(g.layoutTree, tab)) return add.apply(this, arguments);
+        return undefined;
+      }
+    };
+
+    const move = sp.moveTabToSplitView;
+    if (typeof move === "function") {
+      sp.moveTabToSplitView = function (event) {
+        dropPt = event && Number.isFinite(event.clientX) ? { x: event.clientX, y: event.clientY } : null;
+        try { return move.apply(this, arguments); } finally { dropPt = null; }
+      };
+    }
   }
 
   // Ctrl+T: the new tile opens where the cursor is — it splits the tile under
@@ -363,10 +651,10 @@
     if (cur.hasAttribute("zen-essential")) return newWorkspace();
     const g = groupOf(cur);
     if (full(g)) return;
-    const list = tilePx(g, cur);
-    const under = hit(list, mouse);
-    const anchor = under ? under.tab : cur;
-    const side = placeAt(under || list.find((r) => r.tab === cur) || list[0], under ? mouse : null);
+    // Hyprland (use_active_for_splits): the FOCUSED tile splits, on the side
+    // the cursor is on (focus follows the mouse, so usually the tile under it)
+    const anchor = cur;
+    const side = sideFor(g, cur);
     ownTabs++;
     const tab = gBrowser.addTrustedTab(window.BROWSER_NEW_TAB_URL || "about:newtab", {
       index: anchor._tPos + 1,
@@ -419,7 +707,10 @@
       if (old && old !== tab) gBrowser.removeTab(old, { animate: false, skipSessionStore: true });
       return;
     }
-    insertTile(dest.focus, tab, placeAt(tilePx(dest.group, dest.focus).find((r) => r.tab === dest.focus), null));
+    // like a window sent to another workspace: the tile nearest the cursor splits
+    const there = tilePx(dest.group, dest.focus);
+    const t = (lastMouse && closest(there, lastMouse)) || there.find((r) => r.tab === dest.focus) || there[0];
+    insertTile(t.tab, tab, placeAt(t, lastMouse, splitRow(dest.group, t.tab)));
     gBrowser.selectedTab = tab;
   }
 
@@ -489,37 +780,52 @@
     const n = neighbour(dir);
     if (!n) return false;
     gBrowser.selectedTab = n.tab;
+    warpTo(n.tab);
     setTimeout(() => n.tab.linkedBrowser.focus(), 0);
     return true;
   }
 
-  // Alt+Shift+arrows = Hyprland's dwindle movewindow: take the tile out, then
-  // put it back as if it were a new window opened with the cursor just past
-  // the tile's edge in that direction (that point picks the tile to split and
-  // the half). At the edge of the view there is nowhere to go.
+  // Alt+Shift+arrows = Hyprland's dwindle movewindow (moveTargetInDirection):
+  // moving toward the split's divider when the partner there is a single tile
+  // swaps the two; otherwise the tile is taken out and put back as if it were
+  // a new window opened with the cursor 1 px past its edge that way (the tile
+  // nearest that point splits; that point picks the half).
   function moveDir(dir) {
     const cur = current(), g = groupOf(cur);
     if (!g) return;
-    const a = tilePx(g).find((r) => r.tab === cur);
-    if (!a) return;
-    const pt = {
-      l: { x: a.x - 2, y: a.y + a.h / 2 }, r: { x: a.x + a.w + 2, y: a.y + a.h / 2 },
-      u: { x: a.x + a.w / 2, y: a.y - 2 }, d: { x: a.x + a.w / 2, y: a.y + a.h + 2 },
+    const r0 = tilePx(g).find((r) => r.tab === cur);
+    const leaf = findLeaf(g.layoutTree, cur);
+    if (!r0 || !leaf) return;
+    // focalPointForDir: 1 px past the window's edge, mid-way along it. Past
+    // the edge is the middle of the gap, i.e. on the line between the tiles,
+    // where Hyprland's whole-pixel window boxes land it just inside the next
+    // tile; along the edge it is the window box's middle (the gap shift)
+    const a = windowBox(r0), E = 0.01;
+    const focal = {
+      l: { x: r0.x - E, y: a.y + a.h / 2 }, r: { x: r0.x + r0.w + E, y: a.y + a.h / 2 },
+      u: { x: a.x + a.w / 2, y: r0.y - E }, d: { x: a.x + a.w / 2, y: r0.y + r0.h + E },
     }[dir];
-    if (!hit(tilePx(g).filter((r) => r.tab !== cur), pt)) return;
-    const sp = S(), leaf = findLeaf(g.layoutTree, cur);
-    sp.removeNode(leaf);
-    const after = tilePx(g);                       // the others, re-flowed into the gap
-    const t = hit(after, pt);
+    let side = null;
+    const p = leaf.parent;
+    if (p && p.children.length === 2) {
+      const i = p.children.indexOf(leaf), partner = p.children[1 - i], col = p.direction === "column";
+      if (!partner.children && ((dir === "u" && col && i === 1) || (dir === "d" && col && i === 0) ||
+                                (dir === "l" && !col && i === 1) || (dir === "r" && !col && i === 0)))
+        side = { u: "top", d: "bottom", l: "left", r: "right" }[dir];
+    }
+    dwindleRemove(g, leaf);
+    const t = closest(tilePx(g).filter((r) => r.tab !== cur), focal);
     if (!t) return;
-    sp.splitIntoNode(findLeaf(g.layoutTree, t.tab), leaf, placeAt(t, pt), 0.5);
+    dwindleInsert(g, findLeaf(g.layoutTree, t.tab), leaf, side || placeAt(t, focal, splitRow(g, t.tab)));
     relayout(g);
+    warpTo(cur);
   }
 
-  // Alt+Ctrl+arrows = resizeactive ±40 px: → / ↓ make the tile 40 px wider /
-  // taller, ← / ↑ narrower / shorter, moving whichever of its edges has a
-  // neighbour (the split around it that runs the right way).
-  const RESIZE_PX = 40, MIN_PX = 120;
+  // Alt+Ctrl+arrows = resizeactive ±40 px (smart_resizing): the nearest split
+  // around the tile that runs that way moves its divider 40 px in the arrow's
+  // direction — → / ↓ widen / heighten what is before the divider, whichever
+  // side of it the tile is on. A split keeps 5–95 % (Hyprland's ratio 0.1–1.9).
+  const RESIZE_PX = 40;
   function resizeDir(dir) {
     const cur = current(), g = groupOf(cur);
     let node = g && findLeaf(g.layoutTree, cur);
@@ -528,17 +834,22 @@
     while (node.parent && node.parent.direction !== axis) node = node.parent;
     const p = node.parent;
     if (!p) return;
+    // a two-way split has one divider; in a wider one Zen made, the one after
+    // this tile (before it for the last)
     const i = p.children.indexOf(node);
-    const sib = p.children[i + 1] || p.children[i - 1];
+    let a, b;
+    if (p.children.length === 2) [a, b] = p.children;
+    else if (i < p.children.length - 1) [a, b] = [node, p.children[i + 1]];
+    else [a, b] = [p.children[i - 1], node];
     const box = boxOf(g.layoutTree, p), P = panelSize();
-    if (!sib || !box) return;
+    if (!box) return;
     const px = axis === "row" ? box.w * P.w : box.h * P.h;
-    const min = (MIN_PX / px) * 100;
-    let d = ((dir === "r" || dir === "d" ? RESIZE_PX : -RESIZE_PX) / px) * 100;
-    d = Math.max(min - node.sizeInParent, Math.min(sib.sizeInParent - min, d));
-    if (Math.abs(d) < 0.01) return;
-    node.sizeInParent += d;
-    sib.sizeInParent -= d;
+    const pair = a.sizeInParent + b.sizeInParent;
+    const d = ((dir === "r" || dir === "d" ? RESIZE_PX : -RESIZE_PX) / px) * 100;
+    const na = Math.max(0.05 * pair, Math.min(0.95 * pair, a.sizeInParent + d));
+    if (Math.abs(na - a.sizeInParent) < 0.001) return;
+    b.sizeInParent = pair - na;
+    a.sizeInParent = na;
     relayout(g);
   }
 
@@ -629,9 +940,15 @@
       try {
         const g = aTab && aTab.selected && groupOf(aTab);
         if (g) {
-          const skip = new Set(aExcludeTabs);
-          const others = g.tabs.filter((t) => t !== aTab && !skip.has(t) && usable(t));
-          if (others.length) return others.reduce((a, b) => (recency(b) > recency(a) ? b : a));
+          // Hyprland (focus_on_close 0): the tile nearest the closed one's
+          // middle in the re-tiled layout (dwindle's getNextCandidate)
+          const skip = new Set(aExcludeTabs), p = panelRect();
+          const rest = rectsWithout(g.layoutTree, aTab)
+            .filter((r) => r.tab !== aTab && !skip.has(r.tab) && usable(r.tab))
+            .map((r) => ({ tab: r.tab, x: p.x + r.x * p.w, y: p.y + r.y * p.h, w: r.w * p.w, h: r.h * p.h }));
+          const old = tilePx(g).find((r) => r.tab === aTab);
+          const t = old && closest(rest, { x: old.x + old.w / 2, y: old.y + old.h / 2 });
+          if (t) return t.tab;
         }
       } catch (e) { log(e); }
       return orig.call(this, aTab, aExcludeTabs);
@@ -948,9 +1265,7 @@
       if (g && g.tabs.length >= S().MAX_TABS) return;          // full: a workspace of its own
       const fg = gBrowser.selectedTab === tab;
       const keep = fg ? null : gBrowser.selectedTab;
-      const list = tilePx(g, opener), r = list.find((q) => q.tab === opener) || list[0];
-      const under = hit(list, mouse);
-      insertTile(opener, tab, placeAt(r, under && under.tab === opener ? mouse : null));
+      insertTile(opener, tab, sideFor(g, opener));
       gBrowser.selectedTab = keep && keep.isConnected ? keep : tab;
     } catch (err) { log(err); }
   }
@@ -991,7 +1306,7 @@
     const list = rectsWithout(d.g.layoutTree, d.tab).filter((r) => r.w > 0 && r.h > 0)
       .map((r) => ({ tab: r.tab, x: p.x + r.x * p.w, y: p.y + r.y * p.h, w: r.w * p.w, h: r.h * p.h }));
     const t = hit(list, pt);
-    return t ? { target: t, side: placeAt(t, pt) } : null;
+    return t ? { target: t, side: placeAt(t, pt, splitRow(d.g, t.tab, d.tab)) } : null;
   }
   function flipFrom(box, from) {
     const n = layoutRect(box);
@@ -1054,11 +1369,11 @@
       d.ov.remove();
       const s = pt && d.moved && groupOf(d.tab) === d.g ? dropSpot(d, pt) : null;
       if (s) {
-        const sp = S(), leaf = findLeaf(d.g.layoutTree, d.tab);
-        sp.removeNode(leaf);
-        const t = hit(tilePx(d.g), pt) || s.target;
+        const leaf = findLeaf(d.g.layoutTree, d.tab);
+        dwindleRemove(d.g, leaf);
+        const t = closest(tilePx(d.g).filter((r) => r.tab !== d.tab), pt) || s.target;
         layoutCache.set(d.box, { left: from.left, top: from.top, width: from.width, height: from.height });
-        sp.splitIntoNode(findLeaf(d.g.layoutTree, t.tab), leaf, placeAt(t, pt), 0.5);
+        dwindleInsert(d.g, findLeaf(d.g.layoutTree, t.tab), leaf, placeAt(t, pt, splitRow(d.g, t.tab)));
         relayout(d.g);
       } else {
         flipFrom(d.box, from);                    // back home
@@ -1589,6 +1904,7 @@
     window.addEventListener("keyup", onAltKey, true);
     hookBlur();
     hookLastClose();
+    hookSplitter();
     setupAnimations();
     freshStartDone();
     // starting up: land on the most recent workspace, not a new tab
@@ -1596,6 +1912,9 @@
     // chrome sees the pointer over web pages too (the parent process handles it first)
     window.addEventListener("mousemove", (e) => {
       mouse = { x: e.clientX, y: e.clientY };
+      // the warp's own pointer motion keeps the exact warp point
+      if (warpPt && Math.abs(mouse.x - warpPt.x) <= 1.5 && Math.abs(mouse.y - warpPt.y) <= 1.5) lastMouse = warpPt;
+      else { warpPt = null; lastMouse = mouse; }
       focusFollowsMouse(e);
     }, true);
     document.documentElement.addEventListener("mouseleave", () => { mouse = null; });
@@ -1604,7 +1923,7 @@
     window.addEventListener("deactivate", () => { closePicker(); endDrag(null); altHeld = false; });
     window.addEventListener("resize", () => { if (P.open) { build(); render(); } });
     window.riceTiles = { ANIM_DEBUG: () => ANIM, units, mostRecent, cycleTile, landOnRecent, tileNew, newWorkspace, moveTile, step, focusDir, moveDir, resizeDir,
-                         toggleSplit, openPicker, closePicker, isEmptyWs, P, get mouse() { return mouse; }, get altHeld() { return altHeld; }, get drag() { return drag; } };
+                         toggleSplit, openPicker, closePicker, isEmptyWs, P, dwindleTree, warpTo, get mouse() { return mouse; }, get lastMouse() { return lastMouse; }, get altHeld() { return altHeld; }, get drag() { return drag; } };
   } catch (e) {
     log(e);
   }

@@ -10,6 +10,10 @@
 --   y         yazi's own openers (nvim, glow, reveal …) — what Shift+Enter
 --             used to show; `O` still opens that directly too
 --   -         forget the remembered apps for this type
+--   =         make one of the listed apps the DEFAULT for this type (what
+--             xdg-open, Zen's downloads etc. use, and "· default" here):
+--             a second menu picks the app. Not listed? Open it once via `/`
+--             (it is then remembered, ★) and use `=` again
 --
 -- The work is done by openwith.py next to this file; see its docstring.
 local M = {}
@@ -79,6 +83,8 @@ function M:entry()
 	actions[#actions + 1] = { "pick" }
 	cands[#cands + 1] = { on = "y", desc = "yazi's openers…" }
 	actions[#actions + 1] = { "yazi" }
+	cands[#cands + 1] = { on = "=", desc = "Make default for " .. data.desc .. "…" }
+	actions[#actions + 1] = { "default" }
 	if data.remembered then
 		cands[#cands + 1] = { on = "-", desc = "Forget remembered apps for " .. data.desc }
 		actions[#actions + 1] = { "forget", data.mime }
@@ -90,6 +96,27 @@ function M:entry()
 		return
 	elseif act[1] == "yazi" then
 		ya.emit("open", { interactive = true })
+	elseif act[1] == "default" then
+		local dc = {}
+		for j, app in ipairs(data.apps) do
+			if j > #KEYS then
+				break
+			end
+			dc[#dc + 1] = { on = KEYS:sub(j, j), desc = app.name .. (app.tag == "default" and "  · default" or "") }
+		end
+		local k = ya.which { cands = dc, silent = false }
+		local app = k and data.apps[k]
+		if not app then
+			return
+		end
+		local name = run({ "default", data.mime, app.id })
+		if name then
+			ya.notify {
+				title = "Open with",
+				content = data.desc .. " now opens with " .. name:gsub("%s+$", "") .. " by default",
+				timeout = 3,
+			}
+		end
 	elseif act[1] == "forget" then
 		run({ "forget", act[2] })
 		ya.notify { title = "Open with", content = "Forgot the remembered apps for " .. data.desc, timeout = 3 }

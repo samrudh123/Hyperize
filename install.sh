@@ -65,12 +65,14 @@ do_packages() {
 }
 
 # ── builds ──────────────────────────────────────────────────────────────────
-# Arch ships Quickshell, yazi, nwg-drawer/-dock and every font as packages;
-# only the rest is built. yazi.sh then just installs the pinned plugins.
+# Arch ships Quickshell, yazi, nwg-dock and every font as packages; only the
+# rest is built. nwg-drawer is built anyway: the package lacks the right-click
+# menu patch (patches/nwg-drawer-*-context-menu.patch), so right-click would
+# just pin. yazi.sh then just installs the pinned plugins.
 do_build() {
     local builds
     case $DISTRO in
-        arch) builds=(yazi mpvpaper termfilechooser zen vscode youtube-music mako spicetify catppuccin) ;;
+        arch) builds=(yazi mpvpaper termfilechooser nwg zen vscode youtube-music mako spicetify catppuccin) ;;
         *)    builds=(fonts yazi quickshell mpvpaper termfilechooser nwg zen catppuccin) ;;
     esac
     for b in "${builds[@]}"; do
@@ -179,6 +181,16 @@ do_copy() {
     if command -v code >/dev/null && ! code --list-extensions 2>/dev/null | grep -qx local.pdf-zathura; then
         say "VS Code extension: PDF in Zathura"
         sh "$HOME/.config/vscode-pdf-zathura/build.sh" || warn "pdf-zathura extension did not install"
+    fi
+    # The themed settings.json (set-accent.sh renders it) names the Catppuccin
+    # colour + icon themes and feeds them the palette via catppuccin.colorOverrides:
+    # without these two marketplace extensions VS Code shows its default theme
+    if command -v code >/dev/null; then
+        for ext in Catppuccin.catppuccin-vsc Catppuccin.catppuccin-vsc-icons; do
+            code --list-extensions 2>/dev/null | grep -qix "$ext" && continue
+            say "VS Code extension: $ext"
+            code --install-extension "$ext" >/dev/null || warn "$ext did not install"
+        done
     fi
     # The browser extensions below: each build.sh packs the xpi, installs it
     # into Zen unsigned (zen-install-xpi — needs Zen's profile, so after
