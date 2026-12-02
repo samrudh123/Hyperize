@@ -139,10 +139,12 @@ do
         hl.env("PATH", mine .. ":" .. path)
     end
 end
--- ssh-agent: Arch's ssh-agent.socket (enabled by install.sh) listens here.
+-- ssh-agent: gcr-ssh-agent.socket (gcr-4, enabled by install.sh) listens
+-- here — it prompts for a key's passphrase once and keeps it in the login
+-- keyring (pam_gnome_keyring unlocks that at login; Seahorse manages it).
 -- Ubuntu's is %t/openssh_agent, set by environment.d/ssh-agent.conf — which
 -- greetd doesn't read either, hence here.
-hl.env("SSH_AUTH_SOCK", (os.getenv("XDG_RUNTIME_DIR") or ("/run/user/" .. (os.getenv("UID") or "1000"))) .. "/ssh-agent.socket")
+hl.env("SSH_AUTH_SOCK", (os.getenv("XDG_RUNTIME_DIR") or ("/run/user/" .. (os.getenv("UID") or "1000"))) .. "/gcr/ssh")
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")

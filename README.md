@@ -188,6 +188,11 @@ After it finishes:
 - `~/.gitconfig.local` — your git name and email (kept out of the repo):
   `git config --file ~/.gitconfig.local user.email you@example.com`
 - **Check the per-machine settings** below — GPU driver, monitor scale.
+- Arch: SSH keys go through gcr's agent, which keeps a key's passphrase in
+  the login keyring (Seahorse shows it). To have that keyring unlocked when
+  you log in, add `auth optional pam_gnome_keyring.so` after the `auth`
+  lines and `session optional pam_gnome_keyring.so auto_start` at the end
+  of `/etc/pam.d/greetd`.
 - Zen Browser is the browser (`SUPER+B`, the dock, "Open YouTube"; Firefox-based,
   `build/zen.sh` installs it into `~/.local/opt/zen`), and the only one the
   rice themes and builds extensions for. Make it the system default with

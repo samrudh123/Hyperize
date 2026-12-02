@@ -8,7 +8,7 @@
 hyprland hyprland-guiutils hyprlock hypridle hyprpicker quickshell
 xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
 mako fuzzel swaybg waybar nwg-bar nwg-drawer nwg-dock-hyprland
-hyprpolkitagent gnome-keyring libsecret udisks2
+hyprpolkitagent gnome-keyring libsecret seahorse udisks2
 qt5-wayland qt6-wayland plasma-integration breeze breeze-icons
 
 # --- audio / power / network ------------------------------------------------

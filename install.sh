@@ -230,8 +230,12 @@ do_system() {
     if [ "$DISTRO" = arch ]; then
         # polkit agent: hyprpolkitagent's unit (WantedBy graphical-session.target)
         systemctl --user enable hyprpolkitagent.service || warn "hyprpolkitagent not enabled"
-        # ssh-agent socket ($SSH_AUTH_SOCK in environment.d/ssh-agent.conf)
-        systemctl --user enable --now ssh-agent.socket || warn "ssh-agent.socket not enabled"
+        # ssh-agent: gcr's wrapper ($SSH_AUTH_SOCK = %t/gcr/ssh, set in
+        # hyprland.lua) keeps key passphrases in the login keyring. That
+        # keyring is unlocked at login only with pam_gnome_keyring in
+        # /etc/pam.d/greetd (auth + session auto_start; see README)
+        systemctl --user disable --now ssh-agent.socket 2>/dev/null || true
+        systemctl --user enable --now gcr-ssh-agent.socket || warn "gcr-ssh-agent.socket not enabled"
         # Ubuntu enables bluetooth on install; Arch leaves it off
         systemctl is-enabled -q bluetooth.service ||
             sudo systemctl enable --now bluetooth.service || warn "bluetooth not enabled"
