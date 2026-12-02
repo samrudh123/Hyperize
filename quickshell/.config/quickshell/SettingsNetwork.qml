@@ -1,15 +1,38 @@
 // Settings › Network: Wi-Fi on/off and the current connection
 // (Quickshell.Networking), Bluetooth on/off and paired devices
-// (Quickshell.Bluetooth). Scanning / joining lives in the network panel.
+// (Quickshell.Bluetooth), and Location: whether this laptop may look up
+// where it is (~/.local/state/location/allowed — weather.py's "My location"
+// needs it). Scanning / joining lives in the network panel.
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Bluetooth
 
 SettingsPage {
     id: page
     title: "Network"
-    subtitle: "Wi-Fi, wired and Bluetooth."
+    subtitle: "Wi-Fi, wired, Bluetooth and location."
+
+    // ── location sharing: a flag file, off until turned on ──────────────────
+    readonly property string locDir: (Quickshell.env("XDG_STATE_HOME") || Theme.home + "/.local/state") + "/location"
+    property bool locAllowed: false
+    Process {
+        id: locRead
+        running: true
+        command: ["test", "-e", page.locDir + "/allowed"]
+        onExited: code => page.locAllowed = code === 0
+    }
+    Process {
+        id: locWrite
+        onExited: locRead.running = true
+    }
+    function setLocation(on) {
+        locAllowed = on;
+        locWrite.command = on ? ["sh", "-c", "mkdir -p \"$1\" && touch \"$1/allowed\"", "sh", locDir]
+                              : ["rm", "-f", locDir + "/allowed"];
+        locWrite.running = true;
+    }
 
     SettingsCard {
         title: "Wi-Fi"
@@ -127,6 +150,33 @@ SettingsPage {
                 icon: "\u{f00af}"
                 onClicked: { SettingsState.closeRequested(); Theme.exec("blueman-manager"); }
             }
+        }
+    }
+    SettingsCard {
+        title: "Location"
+        icon: "\u{f01a4}"
+        SettingsRow {
+            icon: page.locAllowed ? "\u{f01a4}" : "\u{f0f45}"     // crosshairs-gps / crosshairs-off
+            iconColor: Theme.green
+            title: "Share location"
+            subtitle: page.locAllowed
+                ? "On — apps here may look up where this laptop is (the weather pill's My location)"
+                : "Off — nothing looks up where this laptop is"
+            keywords: "location gps geolocation where weather beacondb privacy"
+            Toggle {
+                anchors.verticalCenter: parent.verticalCenter
+                accent: Theme.green
+                checked: page.locAllowed
+                onToggled: v => page.setLocation(v)
+            }
+        }
+        SettingsRow {
+            icon: "\u{f02fd}"                                       // information-outline
+            iconColor: Theme.overlay1
+            title: "How it's found"
+            subtitle: "Nearby Wi-Fi addresses (not names) → BeaconDB, open data, to tens of metres; else your IP → ipinfo.io, city-level. Names: OpenStreetMap. On a network change or every 30 min."
+            keywords: "location privacy beacondb ipinfo openstreetmap nominatim"
+            last: true
         }
     }
 }
