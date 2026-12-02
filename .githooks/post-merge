@@ -1,0 +1,3 @@
+#!/bin/sh
+# git pull / merge: reload Hyprland if hypr config changed.
+exec "$(dirname "$0")/hypr-reload" ORIG_HEAD HEAD

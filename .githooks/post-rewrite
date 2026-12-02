@@ -1,0 +1,4 @@
+#!/bin/sh
+# git pull --rebase / rebase: reload Hyprland if hypr config changed.
+[ "$1" = rebase ] || exit 0
+exec "$(dirname "$0")/hypr-reload" ORIG_HEAD HEAD

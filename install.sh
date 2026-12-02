@@ -7,7 +7,8 @@
 #                                portal, nwg-drawer, Zen Browser into ~/.local (~20 min)
 #   ./install.sh copy            copy the configs into ~, seed the per-machine
 #                                files (aria2, OBS, spicetify…)
-#   ./install.sh system          systemd user units, zsh as login shell
+#   ./install.sh system          systemd user units, zsh as login shell,
+#                                repo git hooks (Hyprland reload after a pull)
 #   ./install.sh wallpapers      download the wallpapers (wallpapers/fetch.sh)
 #
 # The configs are COPIED, not linked: your ~/.config is yours, and pulling a
@@ -164,6 +165,10 @@ do_system() {
         say "making zsh the login shell"
         chsh -s "$(command -v zsh)" || warn "chsh failed; run: chsh -s $(command -v zsh)"
     fi
+    if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
+        say "git hooks (.githooks: reload Hyprland after a pull/checkout changes hypr/)"
+        git -C "$REPO" config core.hooksPath .githooks
+    fi
 }
 
 do_wallpapers() {
@@ -179,5 +184,5 @@ case "${1:-all}" in
     wallpapers) do_wallpapers ;;
     all)        do_packages; do_build; do_copy; do_system; do_wallpapers
                 say "done — log out and pick Hyprland at the login screen" ;;
-    *)          sed -n '2,16p' "$0"; exit 1 ;;
+    *)          sed -n '2,17p' "$0"; exit 1 ;;
 esac

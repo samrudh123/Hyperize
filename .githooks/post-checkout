@@ -1,0 +1,4 @@
+#!/bin/sh
+# git checkout / switch (branch checkouts only, $3 = 1).
+[ "$3" = 1 ] || exit 0
+exec "$(dirname "$0")/hypr-reload" "$1" "$2"

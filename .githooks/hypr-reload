@@ -1,0 +1,20 @@
+#!/bin/sh
+# After git rewrites files under hypr/.config/hypr, reload Hyprland once the
+# work tree is settled. Hyprland's own autoreload can fire mid-write, read an
+# empty hyprland.conf and fall back to defaults (1.5x scale, no binds).
+# Called by post-merge / post-checkout / post-rewrite in this directory
+# (enabled with `git config core.hooksPath .githooks`; install.sh system does it).
+# Usage: hypr-reload <old-rev> <new-rev>
+old=$1 new=$2
+[ -n "$old" ] && [ -n "$new" ] && [ "$old" != "$new" ] || exit 0
+case $old in *[!0]*) ;; *) exit 0 ;; esac    # fresh clone: old rev is all zeros
+git diff --quiet "$old" "$new" -- hypr/.config/hypr && exit 0
+command -v hyprctl >/dev/null 2>&1 || exit 0
+[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] || \
+    export HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr" 2>/dev/null | head -1)
+[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] || exit 0
+sleep 0.3
+if hyprctl reload >/dev/null 2>&1; then
+    echo "hypr-reload: Hyprland config reloaded"
+fi
+exit 0
