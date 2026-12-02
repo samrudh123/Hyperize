@@ -5,7 +5,7 @@
 hyprland hyprland-qtutils hyprlock hypridle hyprpicker
 xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
 mako-notifier fuzzel swaybg waybar nwg-bar
-mate-polkit gnome-keyring libsecret-tools udisks2
+mate-polkit gnome-keyring libsecret-tools udisks2 gir1.2-udisks-2.0
 
 # --- wayland tools used by the scripts --------------------------------------
 grim slurp wl-clipboard cliphist wf-recorder

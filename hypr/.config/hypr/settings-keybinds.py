@@ -494,11 +494,20 @@ def custom_entries(customs, vars_):
 
 def write_overrides(ov, binds, customs=None, vars_=None):
     """keybinds-user.conf and keybinds-user.lua, from the same overrides.
-    Raises hyprlua.Untranslatable (nothing written) if an action has no Lua form."""
+    On a Lua Hyprland (0.57) raises hyprlua.Untranslatable (nothing written)
+    if an action has no Lua form. On 0.53, which reads only the .conf, that
+    just leaves keybinds-user.lua as it was — the bind still goes in."""
     if customs is None:
         customs = read_customs()
-    lua = _lua_overrides(ov, binds, customs, vars_ or {})     # may raise: before any write
-    _write(USER_LUA, lua)
+    try:
+        lua = _lua_overrides(ov, binds, customs, vars_ or {})     # may raise: before any write
+    except Exception as e:                    # noqa: BLE001 — only Untranslatable is forgiven
+        if LUA or not (hyprlua and isinstance(e, hyprlua.Untranslatable)):
+            raise
+        print(f"settings-keybinds: keybinds-user.lua left as it was (no Lua form: {e})", file=sys.stderr)
+        lua = None
+    if lua is not None:
+        _write(USER_LUA, lua)
     by_id = {b["id"]: b for b in binds}
     chunks = [HEADER]
     for bid, o in ov.items():
