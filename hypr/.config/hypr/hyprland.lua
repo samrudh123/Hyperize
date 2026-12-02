@@ -331,6 +331,8 @@ bind(MS, "O", exec("~/.config/hypr/focus-or-launch.sh kdenlive /usr/bin/kdenlive
 bind(M,  "M", exec(QS .. " ipc call players toggle || ~/.config/hypr/media-menu.sh"), "players deck (PlayersPopup: laptop | phone; GTK menu if the shell is down)")
 bind(MA, "D", exec(QS .. " ipc call downloads toggle || ~/.local/bin/dl-popup status"), "downloads panel (the bottom bar pill's popup; fuzzel queue if the shell is down)")
 bind(MA, "N", exec(QS .. " ipc call news toggle"), "news panel (the bottom bar's news pill)")
+bind(MA, "F", exec(QS .. " ipc call bottombar menu focus"), "focus timer panel (the bottom bar's focus pill)")
+bind(MA, "L", exec(QS .. " ipc call weather toggle"), "weather panel (the bottom bar's weather pill)")
 bind(MA, "A", exec(QS .. ' ipc call panels toggle audio ""'), "sound panel (the top bar's audio pill)")
 bind(MA, "W", exec(QS .. " ipc call panels toggle network wifi"), "Wi-Fi panel (the top bar's network pill)")
 bind(M,  "R", exec(QS .. " ipc call capture toggle"), "capture panel (the top bar's camera pill: screenshot / record)")
