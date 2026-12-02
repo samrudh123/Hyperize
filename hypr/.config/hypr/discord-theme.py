@@ -33,7 +33,11 @@ import urllib.request
 HYPR = os.path.expanduser("~/.config/hypr")
 THEME = os.path.join(HYPR, "theme")
 CACHE = os.path.join(THEME, "discord")
-QCSS = os.path.expanduser("~/.config/vesktop/settings/quickCss.css")
+# Vesktop's config: the native app's (Ubuntu .deb), else the Flatpak's (Arch)
+QCSS = next((q for q in (os.path.expanduser(d + "/vesktop/settings/quickCss.css") for d in
+             ("~/.config", "~/.var/app/dev.vencord.Vesktop/config"))
+             if os.path.isdir(os.path.dirname(q))),
+            os.path.expanduser("~/.config/vesktop/settings/quickCss.css"))
 URL = "https://catppuccin.github.io/discord/dist/catppuccin-mocha-{}.theme.css"
 
 spec = importlib.util.spec_from_file_location("rice", os.path.join(HYPR, "rice-theme.py"))

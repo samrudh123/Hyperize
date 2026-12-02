@@ -53,7 +53,8 @@ stem="${ID%.desktop}"
 find_desktop() {
     for d in "$HOME/.local/share/applications" /usr/local/share/applications \
              /usr/share/applications /var/lib/snapd/desktop/applications \
-             /var/lib/flatpak/exports/share/applications; do
+             /var/lib/flatpak/exports/share/applications \
+             "$HOME/.local/share/flatpak/exports/share/applications"; do
         [ -f "$d/$stem.desktop" ] && { printf '%s\n' "$d/$stem.desktop"; return 0; }
     done
     return 1

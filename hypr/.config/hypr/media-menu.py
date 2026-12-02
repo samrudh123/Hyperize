@@ -311,11 +311,11 @@ def entries():
     if any_playing:
         rows.append(("Pause everything", "", "muted", "paused", ["playerctl", "-a", "pause"]))
     rows += [
-        ("Open Spotify", "", "spotify", "open", [FOCUS, "spotify", "/usr/bin/spotify"]),
+        ("Open Spotify", "", "spotify", "open", [FOCUS, "spotify", os.path.expanduser("~/.config/hypr/app-run.sh spotify")]),
         ("Open YouTube", "", "zen", "open",          # a Zen tab: Zen's mauve
          ["hyprctl", "dispatch", "exec", f"{BROWSER} --new-tab https://www.youtube.com"]),
         ("Open YouTube Music", "", "ytmusic", "open",
-         [FOCUS, "youtube-music", "/usr/bin/youtube-music"]),
+         [FOCUS, "youtube-music", os.path.expanduser("~/.config/hypr/app-run.sh youtube-music")]),
     ]
     return rows
 

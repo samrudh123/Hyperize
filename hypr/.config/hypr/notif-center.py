@@ -190,8 +190,13 @@ ALLOWED_TAGS = re.compile(r"<(/?)(b|i|u|a)(\s[^>]*)?>", re.I)
 
 def styled(body):
     """Notification body markup -> Qt StyledText: keep b/i/u/a, escape the
-    rest (bodies are often plain text with a stray < or &), \n -> <br>."""
+    rest (bodies are often plain text with a stray < or &), \n -> <br>.
+    Line breaks the sender wrote as markup (<br/>, KDE Connect's separator
+    between chat messages; </p>) survive as \n, and a grouped chat's
+    "Name (N messages):" header gets a line of its own."""
     import html
+    body = re.sub(r"<br\s*/?>|</p\s*>", "\n", (body or "").replace("\r\n", "\n"), flags=re.I)
+    body = re.sub(r"^([^<\n]*\(\d+ (?:new )?messages?\)):[ \t]*(?=\S)", r"\1:\n", body)
     out, pos = [], 0
     for m in ALLOWED_TAGS.finditer(body or ""):
         out.append(html.escape(html.unescape(re.sub(r"<[^>]+>", "", body[pos:m.start()])), quote=False))
@@ -529,7 +534,9 @@ def panel(tab=None):
         return out
 
     def set_body(label, body):
-        """mako takes body markup; render it when Pango accepts it, else plain."""
+        """mako takes body markup; render it when Pango accepts it, else plain.
+        Pango has no <br>: KDE Connect's <br/> between chat messages -> \n."""
+        body = re.sub(r"<br\s*/?>", "\n", body or "", flags=re.I)
         try:
             Pango.parse_markup(body, -1, "\0")
             label.set_markup(body)

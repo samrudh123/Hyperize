@@ -50,5 +50,6 @@
     "movies",
     "facts",
     "bofh"
-  ]
+  ],
+  "logo_arch": "arch"
 }

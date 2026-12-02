@@ -1,6 +1,6 @@
 # Hyperize
 
-A Hyprland desktop for Ubuntu: a Quickshell bar/dock/panel shell, theme +
+A Hyprland desktop for Arch Linux and Ubuntu: a Quickshell bar/dock/panel shell, theme +
 accent switching across the whole desktop (now with **seasonal themes**), yazi
 as the file manager and file picker, live wallpapers, a tiling Zen browser,
 screen recording, tasks with deadlines, and the scripts that tie it together.
@@ -157,12 +157,31 @@ The full key list is in [`CHEATSHEET.md`](hypr/.config/hypr/CHEATSHEET.md).
 ```bash
 git clone https://github.com/samrudh123/Hyperize ~/Hyperize
 cd ~/Hyperize
-./install.sh            # packages (sudo) → builds → copy configs → systemd → wallpapers
+./install.sh            # packages (sudo) → builds → copy configs → systemd → theme → wallpapers
 ```
 
 Then log out and pick **Hyprland** at the login screen. Each step can be run on
-its own — `./install.sh packages | build | copy | system | wallpapers`. The
-builds take about 20 minutes (Quickshell and nwg-drawer compile from source).
+its own — `./install.sh packages | build | copy | system | theme | wallpapers`.
+The builds take about 5 minutes on Arch and 20 on Ubuntu (where Quickshell and
+nwg-drawer compile from source).
+
+### Arch and Ubuntu
+
+`install.sh` reads the distro from `/etc/os-release`; the same repo serves both.
+
+| | Arch | Ubuntu 26.04 |
+|---|---|---|
+| Hyprland | 0.57+, Lua config: `hypr/.config/hypr/hyprland.lua` | 0.53, `hyprland.conf` |
+| Packages | `packages/pacman.txt` (official repos only, no AUR) | `packages/apt.txt` |
+| Built into `~/.local` | Zen, VS Code (Microsoft's), YouTube Music, spicetify, mpvpaper, file-picker portal, mako (patched), Catppuccin themes | also Quickshell, yazi, nwg-drawer, fonts |
+| Brave, Zoom, Vesktop | Flatpak (`flatpak install --user flathub com.brave.Browser us.zoom.Zoom dev.vencord.Vesktop`) | their .debs |
+
+Each Hyprland reads only its own config file, so both live side by side. The
+scripts keep speaking the old `hyprctl keyword` / `hyprctl dispatch` language:
+`~/.local/bin/hyprctl` (the `bin` package) translates it to Lua when the
+running Hyprland uses a Lua config and passes it straight through otherwise.
+Quickshell does the same through `Theme.dispatch()`. `app-run.sh` starts an
+app however the machine has it (package, Flatpak or `~/.local` build).
 
 After it finishes:
 
@@ -187,13 +206,13 @@ After it finishes:
 
 ## Per machine
 
-The repo works on any Ubuntu machine, but a few values depend on the hardware.
+The repo works on any Arch or Ubuntu machine, but a few values depend on the hardware.
 Check them after installing:
 
 | What | Where | Default |
 |---|---|---|
-| VA-API driver | `LIBVA_DRIVER_NAME` in `~/.config/hypr/hyprland.conf` | `iHD` (Intel). AMD: `radeonsi`. NVIDIA: remove the line |
-| Monitor + scale | the `monitor =` line in `hyprland.conf` | `,preferred,auto,1` — raise the scale on a high-DPI panel |
+| VA-API driver | `LIBVA_DRIVER_NAME` in `hyprland.lua` (Arch) / `hyprland.conf` (Ubuntu) | `iHD` (Intel). AMD: `radeonsi`. NVIDIA only: remove the line |
+| Monitor + scale | `hl.monitor(...)` in `hyprland.lua` / the `monitor =` line in `hyprland.conf` | preferred mode, scale 1 — raise the scale on a high-DPI panel |
 | Dock pins | right-click an app in the dock → Pin | per machine, starts empty |
 
 Everything else adapts on its own: the bars span the screen width, the dock
@@ -230,8 +249,8 @@ Files of yours that a copy would overwrite are moved to
 | `systemd` `environment` `applications` `bin` `gtk` `vscode` | user units, env, `.desktop` overrides, small scripts, GTK, VS Code settings |
 | `notes` | `Hyprland_CLAUDE.md` — the long-form notes: how it all works, landmines (not copied; read it here) |
 | `extras/` | seeded **once** on install, never overwritten later: OBS profile/scenes/theme, spicetify, aria2.conf, dl-popup config — apps rewrite these files themselves, or they hold a per-machine secret |
-| `build/` | build scripts for what Ubuntu doesn't package |
-| `packages/apt.txt` | apt packages |
+| `build/` | build scripts for what the distro doesn't package |
+| `packages/` | `pacman.txt` (Arch) and `apt.txt` (Ubuntu) |
 | `wallpapers/` | `sources.tsv` (file → URL) and `fetch.sh` |
 | `screenshots/` | the images in this README |
 

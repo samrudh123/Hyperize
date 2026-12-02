@@ -147,7 +147,8 @@
       "type": "cpu",
       "key": "  󰻠 cpu    ",
       "keyColor": "38;5;57",
-      "showPeCoreCount": true
+      "showPeCoreCount": true,
+      "format": "{name} ({core-types}) @ {?freq-base}{freq-base~0,4}–{?}{freq-max}"
     },
     {
       "type": "gpu",

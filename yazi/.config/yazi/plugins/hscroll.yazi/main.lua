@@ -16,7 +16,17 @@
 -- It is clamped so the longest visible line's end stays at the right edge.
 local M = {}
 
-local BAT = "batcat"
+-- bat is `batcat` on Debian/Ubuntu, `bat` on Arch (and most others)
+local BAT = (function()
+	for _, p in ipairs({ "/usr/bin/batcat", "/usr/bin/bat" }) do
+		local f = io.open(p, "r")
+		if f then
+			f:close()
+			return p
+		end
+	end
+	return "bat"
+end)()
 
 -- entry: runs on the main thread (@sync), so `self` is the plugin state
 function M:entry(job)

@@ -31,6 +31,12 @@ import os
 import socket
 import sys
 
+try:    # Hyprland 0.57 (Lua config): old `dispatch` strings → hl.dsp.* (no-op on 0.53)
+    from hyprlua import translate_request
+except ImportError:
+    def translate_request(req):
+        return req
+
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "hypr",
                     os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", ""), ".socket.sock")
 VEC = {"l": (-1, 0), "r": (1, 0), "u": (0, -1), "d": (0, 1)}
@@ -40,7 +46,7 @@ STICK = 20      # tiled neighbours are a gap + two borders apart (8 px here)
 def ipc(cmd):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(SOCK)
-    s.sendall(cmd.encode())
+    s.sendall(translate_request(cmd).encode())
     out = b""
     while chunk := s.recv(65536):
         out += chunk

@@ -1,0 +1,1 @@
+-- night-light.sh (off) — generated, loaded by hyprland.lua

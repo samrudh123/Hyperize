@@ -43,8 +43,17 @@ from fontTools.ttLib import TTFont
 HOME = os.path.expanduser("~")
 OUT = os.path.join(HOME, ".local/share/nwg-dock-hyprland/mocha-icons")
 PINNED = os.path.join(HOME, ".cache/nwg-dock-pinned")
-FONT = os.path.join(HOME, ".local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf")
-FONT_BOLD = os.path.join(HOME, ".local/share/fonts/JetBrainsMonoNerdFont-Bold.ttf")
+def _font(name):
+    # build/fonts.sh puts it in ~/.local/share/fonts (Ubuntu); Arch's
+    # ttf-jetbrains-mono-nerd package in /usr/share/fonts/TTF
+    for d in (os.path.join(HOME, ".local/share/fonts"), "/usr/share/fonts/TTF"):
+        if os.path.exists(os.path.join(d, name)):
+            return os.path.join(d, name)
+    return os.path.join(HOME, ".local/share/fonts", name)
+
+
+FONT = _font("JetBrainsMonoNerdFont-Regular.ttf")
+FONT_BOLD = _font("JetBrainsMonoNerdFont-Bold.ttf")
 APP_DIRS = [
     os.path.join(HOME, ".local/share/applications"),
     "/usr/local/share/applications",
@@ -93,10 +102,17 @@ GLYPHS = {
     "discord":                ("md-discord", "lavender"),
     "spotify":                ("md-spotify", "green"),
     "Spotify":                ("md-spotify", "green"),
+    "spotify-launcher":       ("md-spotify", "green"),        # Arch's desktop id
+    "nvim":                   ("linux-neovim", "green"),      # Neovim's own logo
+    "org.pwmt.zathura":       ("md-file_pdf_box", "red"),     # no Zathura glyph: what it opens
+    "org.pwmt.zathura-pdf-poppler": ("md-file_pdf_box", "red"),
     "dev.local.btop":         ("md-gauge", "teal"),
     "btop":                   ("md-gauge", "teal"),
     "com.obsproject.Studio":  ("md-record_rec", "red"),
     "org.kde.kdenlive":       ("linux-kdenlive", "sky"),
+    "org.kde.kdeconnect.app": ("md-cellphone_link", "flamingo"),  # the bars' phone glyph, linked
+    "org.kde.kdeconnect.nonplasma": ("md-cellphone_link", "flamingo"),
+    "org.kde.kdeconnect.daemon": ("md-cellphone_link", "flamingo"),
     "JDownloader":            ("md-download", "yellow"),
     "brave-browser":          ("md-web", "maroon"),
     "Brave-browser":          ("md-web", "maroon"),
@@ -104,6 +120,10 @@ GLYPHS = {
     "org.gnome.Settings":     ("md-cog", "overlay2"),
     "YouTube Music":          ("md-music", "pink"),
     "com.github.th_ch.youtube_music": ("md-music", "pink"),
+    "com.github.th-ch.youtube-music": ("md-music", "pink"),   # tarball build (Arch)
+    "youtube-music":          ("md-music", "pink"),
+    "dev.vencord.Vesktop":    ("md-discord", "lavender"),     # Flatpak desktop ids
+    "com.brave.Browser":      ("md-web", "maroon"),
     "mpv":                    ("md-play_circle", "mauve"),
     "zen":                    ("shape-zen", "text"),             # Zen Browser: its own logo, cream like the real one
     "dock-trash":             ("md-trash_can_outline", "subtext0"),

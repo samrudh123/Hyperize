@@ -4,6 +4,7 @@
     openwith.py menu FILE…          JSON for the menu: the apps for FILE's type
     openwith.py launch ID FILE…     open the files with desktop entry ID
     openwith.py forget MIME         drop the remembered apps for MIME
+    openwith.py default MIME ID     make ID the system default for MIME
     openwith.py pick FILE…          choose ANY app in the SUPER+D app grid
     openwith.py chosen ID           (internal) the app grid's callback
 
@@ -23,7 +24,9 @@ through, and its own XDG_DATA_HOME gives it a separate single-instance lock,
 so it never toggles a SUPER+D drawer that is already open.
 
 Remembered apps: ~/.local/state/yazi/openwith.json ({mime: [ids…]}).
-Nothing is written to mimeapps.list, so xdg-open's defaults never change.
+Opening or remembering an app writes nothing to mimeapps.list, so xdg-open's
+defaults only change when you ask: `default` (the menu's `=` key) sets one in
+~/.config/mimeapps.list, as `xdg-mime default ID MIME` would.
 """
 import json
 import os
@@ -87,6 +90,15 @@ def forget(mime):
     st = load_state()
     if st.pop(mime, None) is not None:
         STATE.write_text(json.dumps(st, indent=1, sort_keys=True))
+
+
+def make_default(mime, app_id):
+    Gio = gio()
+    app = desktop_app(app_id)
+    if not app:
+        sys.exit(f"no such app: {app_id}")
+    app.set_as_default_for_type(mime)
+    print(app.get_display_name() or app.get_name() or app_id)
 
 
 # ── types and apps ──────────────────────────────────────────────────────────
@@ -289,6 +301,8 @@ def main():
         launch(args[0], args[1:])
     elif cmd == "forget" and args:
         forget(args[0])
+    elif cmd == "default" and len(args) == 2:
+        make_default(args[0], args[1])
     elif cmd == "pick" and args:
         pick(args)
     else:

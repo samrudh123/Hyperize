@@ -57,7 +57,13 @@ Item {
             panel.kbFocus(l[(k + (key === Qt.Key_Right ? 1 : -1) + l.length) % l.length]);
             return true;
         }
-        if (key === Qt.Key_Delete && n.dismissable !== false) { leave(); return true; }
+        if (key === Qt.Key_Delete && n.dismissable !== false) {
+            // the keyboard moves on first (this card fades out): to the next
+            // card, which takes this one's place, or back from the last
+            if (listView) toCard(index === listView.count - 1 ? -1 : 1);
+            leave();
+            return true;
+        }
         return false;
     }
     function activate() {
@@ -106,17 +112,38 @@ Item {
         outAnim.start();
     }
 
-    implicitHeight: body.height
+    // 1 = full height. Leaving slides the card out, then folds it to 0 so
+    // the cards below close the gap before the model drops it (the list
+    // has no add/remove/displaced transitions: they left gaps and overlaps
+    // when a group heading moved to the next card). A notification that
+    // arrives while the panel is open unfolds in (NotifPopup's isFresh).
+    property real fold: 1
+    property real shown: 1                    // the card's fade (in / out)
+    function unfold() {
+        fold = 0;
+        shown = 0;
+        inAnim.start();
+    }
+
+    implicitHeight: body.height * fold
     clip: false
 
     property real dx: drag.active ? drag.translation.x : 0
     Behavior on dx { enabled: !drag.active && !card.leaving; NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
 
-    ParallelAnimation {
+    SequentialAnimation {
         id: outAnim
-        NumberAnimation { id: slide; target: card; property: "dx"; duration: 220; easing.type: Easing.InCubic }
-        NumberAnimation { target: body; property: "opacity"; to: 0; duration: 220 }
-        onFinished: card.dismiss()
+        ParallelAnimation {
+            NumberAnimation { id: slide; target: card; property: "dx"; duration: 220; easing.type: Easing.InCubic }
+            NumberAnimation { target: card; property: "shown"; to: 0; duration: 220 }
+        }
+        NumberAnimation { target: card; property: "fold"; to: 0; duration: 200; easing.type: Easing.OutCubic }
+        ScriptAction { script: card.dismiss() }
+    }
+    SequentialAnimation {
+        id: inAnim
+        NumberAnimation { target: card; property: "fold"; to: 1; duration: 240; easing.type: Easing.OutCubic }
+        NumberAnimation { target: card; property: "shown"; to: 1; duration: 220; easing.type: Easing.OutQuint }
     }
 
     Rectangle {
@@ -129,7 +156,8 @@ Item {
         border.width: 1
         border.color: card.n.critical ? Theme.alpha(Theme.red, 0.7)
                     : card.n.unread ? Theme.alpha(card.tint, 0.45) : Theme.alpha(Theme.surface1, 0.5)
-        opacity: 1 - Math.min(0.7, Math.abs(card.dx) / (card.width * 0.9))
+        opacity: card.shown * (1 - Math.min(0.7, Math.abs(card.dx) / (card.width * 0.9)))
+        visible: card.shown > 0                   // folding: don't catch the clicks of the cards below
         Behavior on color { ColorAnimation { duration: Theme.fast } }
 
         // the card itself is a keyboard stop (see kbKey above)
@@ -143,7 +171,7 @@ Item {
 
         // unread / critical marker
         Rectangle {
-            visible: card.n.unread || card.n.critical
+            visible: !!(card.n.unread || card.n.critical)
             x: 0
             y: 14
             width: 3

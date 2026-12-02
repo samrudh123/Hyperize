@@ -37,6 +37,12 @@ import socket
 import sys
 import time
 
+try:    # Hyprland 0.57 (Lua config): old `dispatch` strings → hl.dsp.* (no-op on 0.53)
+    from hyprlua import translate_request
+except ImportError:
+    def translate_request(req):
+        return req
+
 RESERVE_ACTIVE = True
 
 # Events that can change which workspaces are occupied. Anything else (mouse
@@ -90,7 +96,7 @@ def request(text):
     """
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(f"{BASE}/.socket.sock")
-        s.sendall(text.encode())
+        s.sendall(translate_request(text).encode())
         chunks = []
         while True:
             chunk = s.recv(65536)

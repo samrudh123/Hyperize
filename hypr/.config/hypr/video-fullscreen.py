@@ -30,6 +30,12 @@ import struct
 import sys
 import time
 
+try:    # Hyprland 0.57 (Lua config): old `dispatch` strings → hl.dsp.* (no-op on 0.53)
+    from hyprlua import translate_request
+except ImportError:
+    def translate_request(req):
+        return req
+
 TAG = "vidfs"
 RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 YTM_BUS = "org.mpris.MediaPlayer2.YoutubeMusic"
@@ -53,7 +59,7 @@ def request(text):
     """One command on Hyprland's control socket (no hyprctl, so no PATH needs)."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(f"{BASE}/.socket.sock")
-        s.sendall(text.encode())
+        s.sendall(translate_request(text).encode())
         chunks = []
         while chunk := s.recv(65536):
             chunks.append(chunk)

@@ -22,6 +22,13 @@ Writes:
                   `fortune -n 60` on a file without one never returns)
   logo.txt        the picked builtin logo, as fastfetch data ($1 $2 … colours)
   logo-small.txt  its small version (FF_LOGO_SMALL / FF_ARGS_SMALL in greeting.env)
+
+PER DISTRO (one dotfiles repo, two laptops): the logo catalogue follows
+/etc/os-release (Ubuntu's logos on Ubuntu, Arch's on Arch), and so does the
+saved choice — greeting.json "logo" is Ubuntu's (as before), "logo_<id>"
+another distro's — and its outputs: greeting-<id>.env, logo-<id>.txt and
+logo-<id>-small.txt, which ~/.zshrc prefers over greeting.env. Cow, quotes
+and details stay shared.
   config.jsonc    its "modules" list, rebuilt from the details switched on
   config-compact.jsonc
                   the same config with a short "modules" list (COMPACT) and no
@@ -39,16 +46,36 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.expanduser("~/.config/fastfetch")
 SETTINGS = os.path.join(HERE, "greeting.json")
-ENV = os.path.join(HERE, "greeting.env")
-LOGO_TXT = os.path.join(HERE, "logo.txt")
-LOGO_SMALL_TXT = os.path.join(HERE, "logo-small.txt")
 RICE_LOGO = os.path.join(HERE, "ubuntu-small.txt")
+
+
+def _distro():
+    try:
+        with open("/etc/os-release") as f:
+            kv = dict(l.rstrip("\n").split("=", 1) for l in f if "=" in l)
+    except OSError:
+        return "ubuntu"
+    ids = (kv.get("ID", "") + " " + kv.get("ID_LIKE", "")).replace('"', "").split()
+    if "arch" in ids:
+        return "arch"
+    return "ubuntu" if ("ubuntu" in ids or "debian" in ids) else (ids[0] if ids else "ubuntu")
+
+
+DISTRO = _distro()
+UBUNTU = DISTRO == "ubuntu"
+# Ubuntu keeps the original names; another distro gets its own files + key
+SFX = "" if UBUNTU else "-" + DISTRO
+LOGO_KEY = "logo" if UBUNTU else "logo_" + DISTRO
+ENV = os.path.join(HERE, "greeting%s.env" % SFX)
+LOGO_TXT = os.path.join(HERE, "logo%s.txt" % SFX)
+LOGO_SMALL_TXT = os.path.join(HERE, "logo%s-small.txt" % ("-" + DISTRO if SFX else ""))
 CONFIG = os.path.join(HERE, "config.jsonc")
 CONFIG_COMPACT = os.path.join(HERE, "config-compact.jsonc")
 GHOSTTY = os.path.expanduser("~/.config/ghostty/config")
 COWS_DIR = "/usr/share/cowsay/cows"
-FORTUNE = "/usr/games/fortune"
-COWSAY = "/usr/games/cowsay"
+# /usr/games on Debian/Ubuntu, /usr/bin on Arch
+FORTUNE = next((p for p in ("/usr/games/fortune", "/usr/bin/fortune") if os.access(p, os.X_OK)), "/usr/games/fortune")
+COWSAY = next((p for p in ("/usr/games/cowsay", "/usr/bin/cowsay") if os.access(p, os.X_OK)), "/usr/games/cowsay")
 STRFILE = "/usr/bin/strfile"
 
 # ── quote categories ────────────────────────────────────────────────────────
@@ -82,7 +109,7 @@ QUOTES = [
     ("bofh", "BOFH excuses", 0xF048B, "bofh"),
 ]
 
-LOGOS = [
+UBUNTU_LOGOS = [
     ("rice", "Ubuntu small (rice)"),
     ("ubuntu", "Ubuntu"),
     ("ubuntu_old", "Ubuntu classic"),
@@ -102,10 +129,26 @@ LOGOS = [
     ("xubuntu", "Xubuntu"),
     ("none", "No logo"),
 ]
+ARCH_LOGOS = [
+    ("arch", "Arch"),
+    ("arch2", "Arch (outline)"),
+    ("arch3", "Arch (block)"),
+    ("arch_small", "Arch small"),
+    ("arch_old", "Arch classic"),
+    ("none", "No logo"),
+]
+LOGOS = ARCH_LOGOS if DISTRO == "arch" else UBUNTU_LOGOS
+# drawn in the accent alone: every $N colour of these becomes $1
+MONO_LOGOS = {l[0] for l in ARCH_LOGOS} - {"none"}
+MONO_ARGS = [a for n in range(2, 10) for a in ("--logo-color-%d" % n, "38;5;53")]
+DEFAULT_LOGO = "arch" if DISTRO == "arch" else "rice"
 # the logo of the compact greeting (short terminals): a builtin small variant
-# where fastfetch has one, otherwise the rice's small Ubuntu
+# where fastfetch has one, otherwise the distro's default small one
 SMALL_LOGOS = {"ubuntu_old": "ubuntu_old2_small", "ubuntu_old2": "ubuntu_old2_small",
-               "ubuntu_old2_small": "ubuntu_old2_small", "none": "none"}
+               "ubuntu_old2_small": "ubuntu_old2_small", "none": "none",
+               "arch": "arch_small", "arch2": "arch_small", "arch3": "arch_small",
+               "arch_old": "arch_small", "arch_small": "arch_small"}
+SMALL_DEFAULT = "arch_small" if DISTRO == "arch" else "rice"
 
 # ── fastfetch details ───────────────────────────────────────────────────────
 # Three boxed sections (keys in accent slots 53 / 54 / 57, as before); the
@@ -132,7 +175,11 @@ MODULES = [
     ("font", "Font", "desktop", 0xF06D6, "font", False, {}),
     ("cursor", "Cursor", "desktop", 0xF037D, "cursor", False, {}),
     ("display", "Display", "desktop", 0xF037A, "display", True, {}),
-    ("cpu", "CPU", "hardware", 0xF0EE0, "cpu", True, {"showPeCoreCount": True}),
+    # base–turbo clock ("2.30–4.60 GHz"): fastfetch alone shows the turbo
+    # max, which reads as double the advertised speed; {core-types} keeps the
+    # P/E/LPE split on hybrid CPUs (the ProBook's Core Ultra)
+    ("cpu", "CPU", "hardware", 0xF0EE0, "cpu", True,
+     {"showPeCoreCount": True, "format": "{name} ({core-types}) @ {?freq-base}{freq-base~0,4}–{?}{freq-max}"}),
     ("gpu", "GPU", "hardware", 0xF08AE, "gpu", True, {}),
     ("memory", "Memory", "hardware", 0xF035B, "memory", True, {}),
     ("swap", "Swap", "hardware", 0xF04E1, "swap", False, {}),
@@ -185,7 +232,9 @@ def load():
             s = json.load(f)
     except (OSError, ValueError):
         s = {}
-    s.setdefault("logo", "rice")
+    s.setdefault(LOGO_KEY, DEFAULT_LOGO)
+    if s[LOGO_KEY] not in [l[0] for l in LOGOS]:      # e.g. an Ubuntu id on Arch
+        s[LOGO_KEY] = DEFAULT_LOGO
     s.setdefault("cow", "default")
     ids = [q[0] for q in QUOTES]
     s["quotes"] = [q for q in s.get("quotes", ids) if q in ids] or ["fortune"]
@@ -288,9 +337,11 @@ def extract_logo(lid):
         out.append(text[pos:mt.start()].replace("$", "$$"))
         p, c = mt.groups()
         if c == "m" and p.startswith("38;5;") and MARK < int(p.split(";")[2]) <= MARK + 9:
-            out.append("$%d" % (int(p.split(";")[2]) - MARK))
+            out.append("$%d" % (1 if lid in MONO_LOGOS else int(p.split(";")[2]) - MARK))
         pos = mt.end()
     out.append(text[pos:].replace("$", "$$"))
+    if lid in MONO_LOGOS:
+        own = {}
     lines = "".join(out).split("\n")
     while lines and not lines[0].strip("$0123456789 "):
         lines.pop(0)
@@ -317,9 +368,9 @@ def logo_file(lid, txt):
 
 def write_outputs(s):
     """greeting.env + logo.txt + config.jsonc's modules from the settings."""
-    lid = s["logo"]
+    lid = s[LOGO_KEY]
     path, args = logo_file(lid, LOGO_TXT)
-    small = SMALL_LOGOS.get(lid, "rice")
+    small = SMALL_LOGOS.get(lid, SMALL_DEFAULT)
     spath, sargs = (path, args) if small == lid else logo_file(small, LOGO_SMALL_TXT)
     cow = s["cow"] if s["cow"] != "none" else ""
     home = os.path.expanduser("~")
@@ -563,6 +614,8 @@ def thumb(lid):
     if lid == "none":
         return {"html": "", "cols": 0, "rows": 0}
     args = ["--logo-type", "file", "--logo", RICE_LOGO] if lid == "rice" else ["--logo-type", "builtin", "-l", lid]
+    if lid in MONO_LOGOS:
+        args += MONO_ARGS
     try:
         rows, dfg, _ = emulate(run_ff(args))
     except Exception:
@@ -601,7 +654,7 @@ def preview(fortune=None):
     s = load()
     if fortune is None:
         fortune = new_fortune()
-    lid = s["logo"]
+    lid = s[LOGO_KEY]
     args = []
     if lid == "rice":
         art = open(RICE_LOGO).read().rstrip("\n")
@@ -648,7 +701,7 @@ def state():
     with ThreadPoolExecutor(8) as ex:
         thumbs = list(ex.map(thumb, [l[0] for l in LOGOS]))
     return {
-        "logo": s["logo"],
+        "logo": s[LOGO_KEY],
         "cow": s["cow"],
         "logos": [{"id": l[0], "name": l[1], **t} for l, t in zip(LOGOS, thumbs)],
         "cows": cows(),
@@ -669,7 +722,7 @@ def main(argv):
         s = load()
         what, val = argv[2], argv[3]
         if what == "logo" and val in [l[0] for l in LOGOS]:
-            s["logo"] = val
+            s[LOGO_KEY] = val
         elif what == "cow" and (val in ("random", "none") or val in cows()):
             s["cow"] = val
         elif what == "quote" and len(argv) >= 5 and argv[3] in [q[0] for q in QUOTES]:

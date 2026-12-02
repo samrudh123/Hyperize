@@ -1,0 +1,43 @@
+# pacman packages for this desktop (Arch Linux, official repos only).
+# install.sh reads this file on Arch; lines starting with # are comments.
+# Same groups as apt.txt. Things NOT in the official repos are built by
+# build/*.sh (mpvpaper, xdg-desktop-portal-termfilechooser, Zen, VS Code)
+# or come from Flatpak (see README).
+
+# --- compositor + session -------------------------------------------------
+hyprland hyprland-guiutils hyprlock hypridle hyprpicker quickshell
+xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
+mako fuzzel swaybg waybar nwg-bar nwg-drawer nwg-dock-hyprland
+hyprpolkitagent gnome-keyring libsecret udisks2
+qt5-wayland qt6-wayland plasma-integration breeze breeze-icons
+
+# --- audio / power / network ------------------------------------------------
+pipewire pipewire-pulse pipewire-alsa wireplumber
+power-profiles-daemon tailscale
+
+# --- wayland tools used by the scripts --------------------------------------
+grim slurp wl-clipboard cliphist wf-recorder socat
+brightnessctl playerctl pavucontrol libnotify jq imagemagick 7zip
+blueman bluez-utils network-manager-applet kdeconnect
+
+# --- apps -------------------------------------------------------------------
+ghostty neovim nautilus btop obs-studio aria2 ffmpeg poppler glow fastfetch zathura zathura-pdf-poppler swayimg
+yazi papirus-icon-theme fortune-mod cowsay gnome-control-center
+firefox kdenlive spotify-launcher flatpak
+
+# --- python used by the scripts ----------------------------------------------
+python python-gobject gtk3 gtk4 gtk-layer-shell python-pillow python-websockets python-numpy python-cairo
+python-fonttools qt6-imageformats
+
+# --- shell --------------------------------------------------------------------
+zsh zsh-autosuggestions zsh-syntax-highlighting zoxide starship
+eza bat fd ripgrep fzf tmux git git-lfs curl unzip zip openssh stow xdg-utils xdg-user-dirs
+
+# --- fonts (build/fonts.sh is only needed on Ubuntu) --------------------------
+ttf-jetbrains-mono-nerd ttf-firacode-nerd ttf-hack-nerd ttf-cascadia-code-nerd
+ttf-adwaitamono-nerd otf-geist-mono-nerd adwaita-fonts ttf-nerd-fonts-symbols
+noto-fonts noto-fonts-emoji ttf-ibm-plex
+
+# --- build dependencies (build/mpvpaper, termfilechooser, zen, nwg) ---------
+base-devel pkgconf cmake meson ninja go
+mpv libglvnd libinih wayland wayland-protocols gobject-introspection desktop-file-utils

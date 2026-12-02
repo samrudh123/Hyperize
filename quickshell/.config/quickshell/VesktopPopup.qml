@@ -86,7 +86,7 @@ PanelPopup {
     }
     function openApp() {
         close();
-        if (win) Hyprland.dispatch("focuswindow address:0x" + win.address);
+        if (win) Theme.dispatch("focuswindow address:0x" + win.address);
         else {
             const e = entry("Open");
             if (e) e.triggered(); else if (item) item.activate();
@@ -94,7 +94,7 @@ PanelPopup {
     }
     function hideApp() {
         close();
-        if (win) Hyprland.dispatch("closewindow address:0x" + win.address);
+        if (win) Theme.dispatch("closewindow address:0x" + win.address);
     }
 
     // ── its audio ───────────────────────────────────────────────────────────

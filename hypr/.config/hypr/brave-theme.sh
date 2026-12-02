@@ -31,6 +31,13 @@
 set -u
 
 OUT="$HOME/.config/hypr/theme/brave-theme"
+# THE FLATPAK (Arch: com.brave.Browser) is sandboxed again, like the snap
+# was: it cannot read ~/.config/hypr, but it always sees its own
+# ~/.var/app/com.brave.Browser — so with no native Brave the theme goes there.
+if ! command -v brave-browser >/dev/null && ! command -v brave >/dev/null &&
+   [ -d "$HOME/.var/app/com.brave.Browser" ]; then
+    OUT="$HOME/.var/app/com.brave.Browser/brave-theme"
+fi
 ACCENT_FILE="$HOME/.config/hypr/theme/accent"
 ORIGINAL="cba6f7"
 

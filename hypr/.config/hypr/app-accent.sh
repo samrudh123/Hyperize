@@ -61,7 +61,6 @@ STATE="$HOME/.config/hypr/theme/app-accent"
 SPICETIFY="$HOME/.spicetify/spicetify"
 SPICE_INI="$HOME/.config/spicetify/Themes/catppuccin/color.ini"
 YTM_CSS="$HOME/.config/YouTube Music/themes/catppuccin-mocha.css"
-VESKTOP_QCSS="$HOME/.config/vesktop/settings/quickCss.css"
 
 name=$(/usr/bin/python3 "$RICE" nearest "$hex" "$THEME_ID")
 
@@ -82,7 +81,7 @@ if [ -f "$YTM_CSS" ]; then
     if pgrep -x youtube-music >/dev/null && ! playing YoutubeMusic; then
         pkill -x youtube-music
         for _ in $(seq 20); do pgrep -x youtube-music >/dev/null || break; sleep 0.5; done
-        hyprctl dispatch exec /usr/bin/youtube-music >/dev/null
+        hyprctl dispatch exec "$HOME/.config/hypr/app-run.sh youtube-music" >/dev/null
     fi
 fi
 
@@ -100,7 +99,7 @@ if [ -f "$SPICE_INI" ] && [ -x "$SPICETIFY" ]; then
     if pgrep -x spotify >/dev/null && ! playing spotify; then
         pkill -x spotify
         for _ in $(seq 20); do pgrep -x spotify >/dev/null || break; sleep 0.5; done
-        hyprctl dispatch exec /usr/bin/spotify >/dev/null
+        hyprctl dispatch exec "$HOME/.config/hypr/app-run.sh spotify" >/dev/null
     fi
 fi
 

@@ -589,7 +589,7 @@ def transfer_and_play(dev):
 
 def resume_laptop():
     if not any(p.split(".")[0] == "spotify" for p in players()):
-        subprocess.Popen(["hyprctl", "dispatch", "exec", "/usr/bin/spotify"],
+        subprocess.Popen(["hyprctl", "dispatch", "exec", os.path.expanduser("~/.config/hypr/app-run.sh spotify")],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     sp = wait_for(lambda: next((p for p in players() if p.split(".")[0] == "spotify"), None), 30)
     if not sp:

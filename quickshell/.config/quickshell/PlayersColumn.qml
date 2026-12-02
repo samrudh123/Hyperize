@@ -548,7 +548,7 @@ Rectangle {
             fg: Theme.green
             text: "Spotify"
             tipEdge: Edges.Top
-            onClicked: col.deck.launch(Theme.hypr + "/focus-or-launch.sh spotify /usr/bin/spotify")
+            onClicked: col.deck.launch(Theme.hypr + "/focus-or-launch.sh spotify " + Theme.hypr + "/app-run.sh spotify")
         }
         IconBtn {
             visible: !col.phone
@@ -569,7 +569,7 @@ Rectangle {
             fg: Theme.pink
             text: "YT Music"
             tipEdge: Edges.Top
-            onClicked: col.deck.launch(Theme.hypr + "/focus-or-launch.sh youtube-music /usr/bin/youtube-music")
+            onClicked: col.deck.launch(Theme.hypr + "/focus-or-launch.sh youtube-music " + Theme.hypr + "/app-run.sh youtube-music")
         }
         IconBtn {
             visible: col.phone

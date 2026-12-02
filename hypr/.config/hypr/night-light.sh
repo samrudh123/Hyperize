@@ -13,21 +13,23 @@
 # installing; this needs nothing.) The shader is written per temperature to
 # ~/.cache/night-light/.
 #
-# State lives in ~/.config/hypr/night-light.conf, which hyprland.conf SOURCES:
-# a `hyprctl reload` (set-accent.sh, config edits) or a new login therefore
-# keeps the night light as it was, instead of silently dropping a keyword.
-# The bar reads ~/.config/hypr/night-light ("on|off <kelvin>").
+# State lives in ~/.config/hypr/night-light.conf, which hyprland.conf SOURCES
+# (0.53), and its twin night-light.lua, which hyprland.lua LOADS (0.57) — both
+# are always written: a `hyprctl reload` (set-accent.sh, config edits) or a
+# new login therefore keeps the night light as it was, instead of silently
+# dropping a keyword. The bar reads ~/.config/hypr/night-light ("on|off <kelvin>").
 
 set -u
 
 HYPR="$HOME/.config/hypr"
 STATE="$HYPR/night-light"
 CONF="$HYPR/night-light.conf"
+CONF_LUA="$HYPR/night-light.lua"
 SHADERS="$HOME/.cache/night-light"
 DEFAULT_K=3500
 STEPS=(4500 3500 2700)
 
-read -r on kelvin < "$STATE" 2>/dev/null
+{ read -r on kelvin < "$STATE"; } 2>/dev/null   # (no state file yet = off)
 [ "${on:-}" = on ] || on=off
 [[ "${kelvin:-}" =~ ^[0-9]+$ ]] || kelvin=$DEFAULT_K
 
@@ -68,9 +70,11 @@ apply() {   # $1 = on|off, $2 = kelvin
     if [ "$1" = on ]; then
         local s; s=$(shader_for "$2")
         printf '# night-light.sh (on, %s K) — generated, sourced by hyprland.conf\ndecoration {\n    screen_shader = %s\n}\n' "$2" "$s" > "$CONF"
+        printf -- '-- night-light.sh (on, %s K) — generated, loaded by hyprland.lua\nhl.config({ decoration = { screen_shader = "%s" } })\n' "$2" "$s" > "$CONF_LUA"
         hyprctl keyword decoration:screen_shader "$s" >/dev/null
     else
         printf '# night-light.sh (off) — generated, sourced by hyprland.conf\n' > "$CONF"
+        printf -- '-- night-light.sh (off) — generated, loaded by hyprland.lua\n' > "$CONF_LUA"
         hyprctl keyword decoration:screen_shader "[[EMPTY]]" >/dev/null
     fi
 }

@@ -17,14 +17,15 @@
                  smallestReadableFont (KDE platform theme; new processes)
     fontconfig   conf.d/60-rice-font.conf: sans-serif and monospace prefer it
                  (what web pages, Electron and anything unstyled fall back to)
-    Hyprland     misc:font_family (group bars and Hyprland's own text)
+    Hyprland     misc:font_family (group bars and Hyprland's own text) —
+                 hyprland.conf's misc block (0.53) and theme.lua (0.57)
     ghostty, mako, fuzzel, hyprlock, zathura, nwg-bar
 A proportional family (Adwaita Sans, …) can't run a terminal: the
 monospace-only places (ghostty, monospace aliases, gtk monospace) then get
 AdwaitaMono Nerd Font. Sizes are kept, only the family changes.
 
-ghostty, mako, fuzzel, hyprlock, zathura, nwg-bar, gtk4.css and hyprland.conf
-are set-accent.sh templates: the same edit goes to the live file AND its
+ghostty, mako, fuzzel, hyprlock, zathura, nwg-bar, gtk4.css, hyprland.conf and
+theme.lua are set-accent.sh templates: the same edit goes to the live file AND its
 template (theme/templates/…; else the next accent or theme change would put
 the old font back). `set-accent.sh --resync` alone can't carry it: font
 lines sit next to accent lines in mako/nwg-bar, and its patch refuses those.
@@ -142,7 +143,8 @@ def apply_apps(fam):
     tpl = {".config/ghostty/config": "ghostty-config", ".config/mako/config": "mako-config",
            ".config/fuzzel/fuzzel.ini": "fuzzel.ini", ".config/hypr/hyprlock.conf": "hyprlock.conf",
            ".config/zathura/zathurarc": "zathurarc", ".config/nwg-bar/style.css": "nwg-bar-style.css",
-           ".config/gtk-4.0/gtk.css": "gtk4.css", ".config/hypr/hyprland.conf": "hyprland.conf"}
+           ".config/gtk-4.0/gtk.css": "gtk4.css", ".config/hypr/hyprland.conf": "hyprland.conf",
+           ".config/hypr/theme.lua": "theme.lua"}
     edits = [
         (".config/ghostty/config", sub(r'^font-family = .*$', f'font-family = "{mono}"')),
         (".config/mako/config", sub(r"^font=.*?([ \t]\d+)$", lambda m: f"font={fam}{m[1]}")),
@@ -162,6 +164,10 @@ def apply_apps(fam):
         return re.sub(r"^misc \{\n", "misc {\n    # Hyprland's own text (group bars …) — set-font.py\n"
                       f"    font_family = {fam}\n", text, count=1, flags=re.M)
     edits.append((".config/hypr/hyprland.conf", hypr_font))
+    # Hyprland ≥ 0.57 (hyprland.lua): theme.lua's `font_family = "…",` line
+    lua_fam = fam.replace("\\", "\\\\").replace('"', '\\"')
+    edits.append((".config/hypr/theme.lua", sub(r'^([ \t]*font_family[ \t]*=[ \t]*)"[^"\n]*"',
+                                                 lambda m: f'{m[1]}"{lua_fam}"')))
 
     for p, fn in edits:
         edit(os.path.join(HYPR, "theme/templates", tpl[p]), fn)    # the template first

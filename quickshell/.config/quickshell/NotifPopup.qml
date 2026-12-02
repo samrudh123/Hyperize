@@ -36,6 +36,30 @@ PanelPopup {
 
     function send(line) { if (proc.running) proc.write(line + "\n"); }
 
+    // notifications that arrive while the panel is open unfold into the
+    // list (NotifCard.unfold); the first snapshot after opening is the
+    // baseline, so what was already there just shows
+    property bool primed: false
+    property var known: ({})
+    property var fresh: ({})
+    function isFresh(uid) {
+        if (!fresh[uid]) return false;
+        const f = Object.assign({}, fresh);
+        delete f[uid];
+        fresh = f;
+        return true;
+    }
+    function track(uids) {
+        const k = Object.assign({}, known), f = Object.assign({}, fresh);
+        for (const u of uids) {
+            if (primed && !k[u]) f[u] = true;
+            k[u] = true;
+        }
+        known = k;
+        fresh = f;
+        primed = true;
+    }
+
     function isToday(t) { return new Date(t * 1000).toDateString() === new Date().toDateString(); }
 
     readonly property var devices: snap.phone || []
@@ -58,6 +82,7 @@ PanelPopup {
         return out.filter(e => !gone[e.uid]);
     }
     readonly property var items: tab === "phone" ? phoneItems : sysItems
+    readonly property var byUid: { const m = {}; for (const e of items) m[e.uid] = e; return m; }
     readonly property int sysNew: sysItems.filter(e => e.unread).length
     readonly property int phoneNew: phoneItems.filter(e => e.kind === "phone" || e.unread).length
 
@@ -84,6 +109,10 @@ PanelPopup {
             onRead: line => {
                 try {
                     const s = JSON.parse(line);
+                    // before snap: cards made for it ask isFresh at once
+                    const uids = s.system.concat(s.earlier).map(e => "s" + e.key + (e.unread ? "u" : ""));
+                    for (const d of s.phone) for (const n of d.notes) uids.push(n.path);
+                    pop.track(uids);
                     pop.snap = s;
                     pop.dnd = s.dnd;
                     // forget dismissals the snapshot has caught up with
@@ -99,8 +128,24 @@ PanelPopup {
             }
         }
     }
-    onOpened: { now = Date.now() / 1000; clearArmed = false; }
+    onOpened: { now = Date.now() / 1000; clearArmed = false; primed = false; known = {}; fresh = {}; }
+    // mako's panel-open mode (popups hidden) is serve's to undo when it
+    // ends. Killed outright (a shell reload with the panel open), or its
+    // SIGTERM landing while its own `mode -a` was still running, it stayed
+    // on: no popups at all until the panel was opened and closed again. So
+    // once the panel has been shut a moment (and when the shell starts),
+    // make sure it's off.
+    Process { id: unhide; command: ["makoctl", "mode", "-r", "panel-open"] }
+    Timer {
+        id: unhideLater
+        interval: 1500
+        onTriggered: if (!pop.isOpen && !proc.running) unhide.running = true
+    }
+    onIsOpenChanged: if (!isOpen) unhideLater.restart()
+    Component.onCompleted: unhideLater.restart()
+
     onPhoneTabChanged: if (!phoneTab && tab === "phone") tab = "system"
+    onTabChanged: fresh = {}                  // the other tab's new ones just show
 
     Timer {
         interval: 30000
@@ -236,50 +281,61 @@ PanelPopup {
                 clip: true
                 spacing: 8
                 boundsBehavior: Flickable.StopAtBounds
-                model: ScriptModel { values: pop.items; objectProp: "uid" }
+                // no current item: removing the current row made ListView
+                // hand focus to the new one's root, off the card the
+                // keyboard had just moved to (Delete)
+                currentIndex: -1
+                // the model is the uids (strings), each row looks its
+                // notification up: ScriptModel's objectProp diff hands a
+                // removed row's delegate to the next item (b's card got c, c's
+                // got d…), so a dismissed card's faded delegate turned up as
+                // the next notification — the gap. Strings diff exactly.
+                model: ScriptModel { values: pop.items.map(e => e.uid) }
 
-                add: Transition {
-                    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 300; easing.type: Easing.OutQuint }
-                    NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 340; easing.type: Easing.OutBack }
-                }
-                remove: Transition {
-                    NumberAnimation { property: "opacity"; to: 0; duration: 160 }
-                }
-                displaced: Transition {
-                    NumberAnimation { property: "y"; duration: 280; easing.type: Easing.OutCubic }
-                }
+                // no add / remove / displaced transitions: they move rows to
+                // targets fixed when they start, so a row whose height changed
+                // meanwhile (a group heading moving to the next card) left
+                // gaps and overlaps. Cards fold out / unfold in themselves.
 
                 // each card carries its group's heading when it starts one
                 // (ListView sections need model roles; ScriptModel has none)
                 delegate: Column {
                     id: row
-                    required property var modelData
+                    required property string modelData             // the uid
                     required property int index
-                    readonly property bool heads: index === 0 || (pop.items[index - 1] || {}).group !== modelData.group
+                    readonly property var n: pop.byUid[modelData] || ({ uid: modelData, group: "" })
+                    readonly property bool heads: index === 0 || (pop.items[index - 1] || {}).group !== n.group
+                    // the group ends with this card: its heading folds with it
+                    readonly property bool lastOfGroup: (pop.items[index + 1] || {}).group !== n.group
+                    readonly property real headFold: lastOfGroup ? card.fold : 1
                     width: list.width
                     spacing: 0
 
                     Text {
-                        visible: row.heads
-                        height: 24
+                        visible: row.heads && row.headFold > 0
+                        height: 24 * row.headFold
+                        opacity: row.headFold
+                        clip: row.headFold < 1
                         topPadding: row.index === 0 ? 0 : 6
-                        text: row.modelData.group.toUpperCase()
-                        color: row.modelData.group === "New" ? pop.tint : Theme.overlay1
+                        text: row.n.group.toUpperCase()
+                        color: row.n.group === "New" ? pop.tint : Theme.overlay1
                         font.family: Theme.font
                         font.pixelSize: 10
                         font.weight: Font.Bold
                         font.letterSpacing: 1.2
                     }
                     NotifCard {
+                        id: card
                         width: parent.width
-                        n: row.modelData
+                        n: row.n
                         now: pop.now
                         panel: pop
                         listView: list
                         index: row.index
-                        onDismiss: pop.dismiss(row.modelData)
-                        onInvoke: action => pop.invoke(row.modelData, action)
-                        onReply: text => pop.send("phone-reply " + row.modelData.path + " " + text.replace(/\n/g, " "))
+                        onDismiss: pop.dismiss(row.n)
+                        onInvoke: action => pop.invoke(row.n, action)
+                        onReply: text => pop.send("phone-reply " + row.n.path + " " + text.replace(/\n/g, " "))
+                        Component.onCompleted: if (pop.isFresh(row.modelData)) unfold()
                     }
                 }
             }

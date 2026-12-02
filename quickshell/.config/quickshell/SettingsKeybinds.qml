@@ -9,8 +9,9 @@
 // 🗑 deletes: your own bindings for good; hyprland.conf's / Neovim's are
 // unbound (listed struck through; Restore brings them back).
 //
-// Hyprland: hypr/settings-keybinds.py. Changes go to keybinds-user.conf
-// (unbind + bind, sourced last by hyprland.conf), applied with a reload.
+// Hyprland: hypr/settings-keybinds.py. Changes go to keybinds-user.conf and
+// keybinds-user.lua (unbind + bind, loaded last by hyprland.conf on 0.53 /
+// hyprland.lua on 0.57 — both are always written), applied with a reload.
 // While a new combo is being recorded Hyprland sits in the empty
 // `kbcapture` submap, so combos that are already bound reach this panel
 // instead of firing (Escape leaves it = cancel).
@@ -27,7 +28,7 @@ SettingsPage {
     id: page
     title: "Keybindings"
     subtitle: mode === 0
-        ? "Hyprland binds from hyprland.conf. Change one and press the new combo — your changes live in keybinds-user.conf and apply at once."
+        ? "Hyprland binds from your Hyprland config. Change one and press the new combo — your changes live in keybinds-user and apply at once."
         : "Neovim's keymaps (your config, plugins, LSP, defaults). Moved keys apply to Neovim windows opened from now on."
 
     property int mode: 0                      // 0 Hyprland, 1 Neovim
@@ -271,15 +272,15 @@ SettingsPage {
         capEntry = entry;
         capId = mode === 0 ? entry.id : entry.mode + "|" + entry.orig;
         pendMods = ""; pendKey = ""; tokens = []; held = ""; conflict = []; note = "";
-        if (mode === 0) Hyprland.dispatch("submap kbcapture");
+        if (mode === 0) Theme.dispatch("submap kbcapture");
         catcher.forceActiveFocus();
     }
     function cancelCapture() {
         const was = capId !== "" && mode === 0;
         capId = ""; capEntry = null; conflict = []; held = "";
-        if (was) Hyprland.dispatch("submap reset");
+        if (was) Theme.dispatch("submap reset");
     }
-    Component.onDestruction: if (capId && mode === 0) Hyprland.dispatch("submap reset")
+    Component.onDestruction: if (capId && mode === 0) Theme.dispatch("submap reset")
 
     // Escape inside the capture submap is Hyprland's (it leaves the submap):
     // treat leaving it as cancel
@@ -307,7 +308,7 @@ SettingsPage {
                 if (r.conflict) { page.conflict = r.conflict; return; }
                 page.note = r.ok ? "" : "Hyprland said: " + (r.hyprctl || r.error || "?");
                 page.capId = ""; page.capEntry = null; page.conflict = [];
-                Hyprland.dispatch("submap reset");
+                Theme.dispatch("submap reset");
                 hyprProc.running = true;
             });
         } else {
@@ -734,8 +735,8 @@ SettingsPage {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: page.mode === 0 ? (page.editing && page.editing.custom !== true
-                                             ? "hyprland.conf stays as is · Reset on the row puts it back"
-                                             : "Saved to keybinds-user.conf · works at once")
+                                             ? "Your Hyprland config stays as is · Reset on the row puts it back"
+                                             : "Saved to keybinds-user · works at once")
                                           : "Saved to keymap-overrides.json · Neovim windows opened from now on"
                     color: Theme.overlay0
                     font.family: Theme.font
