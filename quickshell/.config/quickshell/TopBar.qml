@@ -624,8 +624,8 @@ PanelWindow {
         // keyboard navigation, for keybinds and testing:
         //   start            open the sound panel (or close the open one)
         //   left|right|up|down   the neighbouring panel (as Ctrl+arrows)
-        //   next|prev|enter|space|inc|dec|arrowup|arrowdown   inside the open panel
-        //                    (Tab, Shift+Tab, Enter, Space, → / ←, ↑ / ↓)
+        //   next|prev|enter|space|inc|dec|arrowup|arrowdown|delete   inside the open panel
+        //                    (Tab, Shift+Tab, Enter, Space, → / ←, ↑ / ↓, Delete)
         //   0 1 2 3 !        those keys (a task's priority)
         function nav(dir: string): void {
             if (dir === "start") { BarState.startNav(); return; }
@@ -633,7 +633,7 @@ PanelWindow {
             if (!p) return;
             const k = { next: [Qt.Key_Tab, 0], prev: [Qt.Key_Backtab, 0], enter: [Qt.Key_Return, 0],
                         space: [Qt.Key_Space, 0], inc: [Qt.Key_Right, 0], dec: [Qt.Key_Left, 0],
-                        arrowup: [Qt.Key_Up, 0], arrowdown: [Qt.Key_Down, 0],
+                        arrowup: [Qt.Key_Up, 0], arrowdown: [Qt.Key_Down, 0], delete: [Qt.Key_Delete, 0],
                         left: [Qt.Key_Left, Qt.ControlModifier], right: [Qt.Key_Right, Qt.ControlModifier],
                         up: [Qt.Key_Up, Qt.ControlModifier], down: [Qt.Key_Down, Qt.ControlModifier],
                         "0": [Qt.Key_0, 0], "1": [Qt.Key_1, 0], "2": [Qt.Key_2, 0], "3": [Qt.Key_3, 0],

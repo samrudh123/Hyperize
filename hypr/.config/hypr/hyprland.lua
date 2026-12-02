@@ -563,7 +563,11 @@ layer({ name = "blur-launcher", match = { namespace = "^(launcher)$" },   blur =
 layer({ name = "blur-app-grid", match = { namespace = "^(nwg-drawer)$" }, blur = true, ignore_alpha = 0.3 })
 -- nwg-bar sets no namespace: gtk-layer-shell's library default.
 layer({ name = "blur-power-bar", match = { namespace = "^(gtk-layer-shell)$" }, blur = true, ignore_alpha = 0.3 })
-layer({ name = "blur-notifications", match = { namespace = "^(notifications)$" }, blur = true })
+-- mako: ALL its popups are one layer surface, resized when one comes or goes.
+-- Hyprland animated that resize (any style, fade too): for ~200 ms the cards
+-- left were drawn stretched over the old stack — popups seemed to overlap
+-- after closing one. no_anim: they re-stack at once (no fade in/out either).
+layer({ name = "blur-notifications", match = { namespace = "^(notifications)$" }, blur = true, no_anim = true })
 
 -- ─── Generated state ───────────────────────────────────────────────────────
 -- Night light (night-light.sh — right-click the brightness pill).
