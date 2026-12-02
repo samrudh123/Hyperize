@@ -12,10 +12,21 @@
                             geocoding → choose among the matches
     weather.py json         everything, structured, for the bar's weather panel
                             (WeatherPopup.qml); fetches like `status`
+    weather.py auto on|off  follow where this laptop is (needs location sharing:
+                            Settings › Network › Location) / stop following
+    weather.py where        look up where this laptop is now, as JSON (testing)
 
-The place lives in ~/.config/hypr/weather-location (JSON: name, lat, lon),
-kept out of the dotfiles repo. IP geolocation is not used: it put this
-machine hundreds of km away.
+The place lives in ~/.config/hypr/weather-location (JSON: name, lat, lon;
+following: auto, source, accuracy, checked, net), kept out of the dotfiles
+repo. Picking a place turns following off.
+
+Following (only while ~/.local/state/location/allowed exists — the Settings
+toggle): `status` / `json` look again when the network connection changes or
+30 min have passed, and move the place when it's > 2 km off:
+  1. Wi-Fi: the nearby access points (MAC + signal; SSIDs ending in _nomap
+     are left out) → BeaconDB (api.beacondb.net, open data) — tens of metres
+     where it has coverage; the name from OpenStreetMap Nominatim (reverse).
+  2. else IP → ipinfo.io: city-level, and has been hundreds of km off.
 
 Cache: ~/.cache/weather/forecast.json. When a fetch fails the last forecast
 stays up, marked stale, until it is 3 h old.
@@ -37,6 +48,11 @@ CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/
 CACHE = os.path.join(CACHE_DIR, "forecast.json")
 MAX_AGE = 15 * 60
 STALE_LIMIT = 3 * 3600
+STATE_HOME = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
+LOCATION_ALLOWED = os.path.join(STATE_HOME, "location", "allowed")   # Settings › Network › Location
+FOLLOW_EVERY = 30 * 60                    # look again after this long (or a network change)
+FOLLOW_MOVE_KM = 2                        # closer than this: keep the place (and its name)
+UA = "quickshell-weather/1"
 
 # WMO weather codes → (description, day glyph, night glyph)
 SUN, MOON = "\U000F0599", "\U000F0594"
@@ -66,18 +82,165 @@ def code_info(code, day=True):
 
 
 def get_json(url, timeout=8):
-    req = urllib.request.Request(url, headers={"User-Agent": "quickshell-weather/1"})
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
 
 
-def read_location():
+def ll(loc):
+    """The forecast cache's key: where it is, not just what it's called."""
+    return f"{float(loc['lat']):.3f},{float(loc['lon']):.3f}"
+
+
+# ── following the laptop ─────────────────────────────────────────────────────
+def location_allowed():
+    return os.path.exists(LOCATION_ALLOWED)
+
+
+def nmcli(*args):
+    try:
+        r = subprocess.run(["nmcli", "-t", *args], capture_output=True, text=True, timeout=15)
+        return r.stdout if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def split_terse(line):
+    """nmcli -t fields: ':'-separated, with ':' inside a field escaped as a backslash + ':'."""
+    out, cur, esc = [], [], False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    out.append("".join(cur))
+    return out
+
+
+def network_id():
+    """What we're connected through ("" = offline): a change means look again."""
+    names = sorted(split_terse(l)[0] for l in nmcli("-f", "NAME,TYPE", "connection", "show", "--active").splitlines()
+                   if l and not l.endswith(":loopback") and not l.endswith(":bridge"))
+    return "|".join(names)
+
+
+def wifi_fix():
+    aps = []
+    for line in nmcli("-f", "SSID,BSSID,SIGNAL", "device", "wifi", "list").splitlines():
+        f = split_terse(line)
+        if len(f) != 3 or not f[1] or f[0].endswith("_nomap"):
+            continue
+        try:
+            sig = int(f[2])
+        except ValueError:
+            continue
+        aps.append({"macAddress": f[1].lower(), "signalStrength": round(sig / 2 - 100)})
+    if len(aps) < 2:                          # BeaconDB wants two or more
+        return None
+    body = json.dumps({"considerIp": False, "wifiAccessPoints": aps[:40]}).encode()
+    req = urllib.request.Request("https://api.beacondb.net/v1/geolocate", data=body,
+                                 headers={"User-Agent": UA, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            res = json.load(r)
+        return {"lat": res["location"]["lat"], "lon": res["location"]["lng"],
+                "accuracy": round(res.get("accuracy") or 0), "source": "wifi"}
+    except Exception:                         # 404 = not in its map; offline; …
+        return None
+
+
+def ip_fix():
+    try:
+        res = get_json("https://ipinfo.io/json", timeout=6)
+        lat, lon = (float(x) for x in res["loc"].split(","))
+        return {"lat": lat, "lon": lon, "accuracy": None, "source": "ip", "name": res.get("city") or ""}
+    except Exception:
+        return None
+
+
+def place_name(lat, lon):
+    try:
+        res = get_json("https://nominatim.openstreetmap.org/reverse?" + urllib.parse.urlencode(
+            {"format": "jsonv2", "lat": lat, "lon": lon, "zoom": 10, "accept-language": "en"}), timeout=6)
+        a = res.get("address") or {}
+        for k in ("city", "town", "village", "municipality", "suburb", "county", "state_district", "state"):
+            if a.get(k):
+                return a[k]
+    except Exception:
+        pass
+    return f"{abs(lat):.2f}°{'N' if lat >= 0 else 'S'} {abs(lon):.2f}°{'E' if lon >= 0 else 'W'}"
+
+
+def locate_now():
+    """Where this laptop is: {lat, lon, accuracy, source, name?} or None."""
+    return wifi_fix() or ip_fix()
+
+
+def km(a, b):
+    import math
+    la1, lo1, la2, lo2 = map(math.radians, (float(a["lat"]), float(a["lon"]), float(b["lat"]), float(b["lon"])))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(h))
+
+
+def follow(loc, force=False):
+    """Following on and allowed: move the place to where the laptop is, when
+    the network changed or it's been FOLLOW_EVERY. Returns the place to use."""
+    if not loc or not loc.get("auto") or not location_allowed():
+        return loc
+    net = network_id()
+    if not net:                               # offline: nothing to ask
+        return loc
+    if not force and loc.get("net") == net and time.time() - loc.get("checked", 0) < FOLLOW_EVERY:
+        return loc
+    import fcntl
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    with open(os.path.join(CACHE_DIR, "locate.lock"), "w") as lk:
+        try:
+            fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:                       # the bar and the panel at once: one asks
+            return loc
+        fix = locate_now()
+        new = dict(loc, checked=time.time(), net=net)
+        if fix:
+            if "lat" not in loc or km(loc, fix) > FOLLOW_MOVE_KM or loc.get("source") != fix["source"]:
+                new.update(lat=round(fix["lat"], 3), lon=round(fix["lon"], 3),
+                           name=fix.get("name") or place_name(fix["lat"], fix["lon"]))
+            new.update(source=fix["source"], accuracy=fix["accuracy"])
+        write_location(new)
+        return new
+
+
+def read_location(raw=False):
+    """The place ({name, lat, lon, …}); None when there isn't one. raw: the
+    file as it is (following, before the first fix: {auto: true})."""
     try:
         with open(LOCATION) as f:
             loc = json.load(f)
-        return loc if "lat" in loc and "lon" in loc else None
     except (OSError, ValueError):
         return None
+    return loc if raw or ("lat" in loc and "lon" in loc) else None
+
+
+def write_location(loc):
+    tmp = LOCATION + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(loc, f)
+        f.write("\n")
+    os.replace(tmp, LOCATION)
+
+
+def current_place(force=False):
+    """read_location, after following has had its look."""
+    raw = read_location(raw=True)
+    raw = follow(raw, force) if raw else raw
+    return raw if raw and "lat" in raw and "lon" in raw else None
 
 
 def fetch(loc):
@@ -92,6 +255,7 @@ def fetch(loc):
     data = get_json("https://api.open-meteo.com/v1/forecast?" + q)
     data["_fetched"] = time.time()
     data["_place"] = loc.get("name", "")
+    data["_ll"] = ll(loc)
     os.makedirs(CACHE_DIR, exist_ok=True)
     tmp = CACHE + ".tmp"
     with open(tmp, "w") as f:
@@ -190,14 +354,26 @@ def to_json(d, stale=False):
             "age": int((time.time() - d.get("_fetched", 0)) / 60), "stale": stale}
 
 
+def fresh_for(d, loc):
+    return bool(d and d.get("_place") == loc.get("name", "") and d.get("_ll", ll(loc)) == ll(loc)
+                and time.time() - d.get("_fetched", 0) < MAX_AGE)
+
+
+def follow_info(loc):
+    """What the panel shows about following: on, allowed, how it was found."""
+    raw = loc or read_location(raw=True) or {}
+    return {"auto": bool(raw.get("auto")), "allowed": location_allowed(),
+            "source": raw.get("source", "") if raw.get("auto") else "",
+            "accuracy": raw.get("accuracy") if raw.get("auto") else None}
+
+
 def cmd_json():
-    loc = read_location()
+    loc = current_place()
     if loc is None:
-        print(json.dumps({"ok": False, "why": "unset"}))
+        print(json.dumps(dict({"ok": False, "why": "unset"}, **follow_info(None))))
         return
     d = read_cache()
-    fresh = (d and d.get("_place") == loc.get("name", "")
-             and time.time() - d.get("_fetched", 0) < MAX_AGE)
+    fresh = fresh_for(d, loc)
     stale = False
     if not fresh:
         try:
@@ -205,21 +381,20 @@ def cmd_json():
         except Exception:
             stale = True
             if not d:
-                print(json.dumps({"ok": False, "why": "offline"}))
+                print(json.dumps(dict({"ok": False, "why": "offline"}, **follow_info(loc))))
                 return
-    print(json.dumps(to_json(d, stale), ensure_ascii=False))
+    print(json.dumps(dict(to_json(d, stale), **follow_info(loc)), ensure_ascii=False))
 
 
 def cmd_status(force=False):
-    loc = read_location()
+    loc = current_place(force)
     if loc is None:
         print(json.dumps({"text": "\U000F034E  set place", "class": ["unset"],
                           "tooltip": "No place set for the weather.\nRight-click to choose one."},
                          ensure_ascii=False))
         return
     d = read_cache()
-    fresh = (d and d.get("_place") == loc.get("name", "")
-             and time.time() - d.get("_fetched", 0) < MAX_AGE)
+    fresh = fresh_for(d, loc)
     stale = False
     if force or not fresh:
         try:
@@ -248,9 +423,30 @@ def geocode(query, count=8):
 
 
 def save_location(name, lat, lon):
-    with open(LOCATION, "w") as f:
-        json.dump({"name": name, "lat": round(float(lat), 3), "lon": round(float(lon), 3)}, f)
-        f.write("\n")
+    """A picked place — following stops."""
+    write_location({"name": name, "lat": round(float(lat), 3), "lon": round(float(lon), 3)})
+
+
+def cmd_auto(on):
+    loc = read_location(raw=True) or {}
+    if not on:
+        write_location({k: loc[k] for k in ("name", "lat", "lon") if k in loc})
+        return
+    if not location_allowed():
+        sys.exit("weather: location sharing is off (Settings › Network › Location)")
+    loc["auto"] = True
+    loc.pop("checked", None)                  # look now
+    write_location(loc)
+    cmd_status(force=True)
+
+
+def cmd_where():
+    if not location_allowed():
+        sys.exit("weather: location sharing is off (Settings › Network › Location)")
+    fix = locate_now()
+    if fix and not fix.get("name"):
+        fix["name"] = place_name(fix["lat"], fix["lon"])
+    print(json.dumps(fix or {"error": "no fix"}, ensure_ascii=False))
 
 
 def cmd_search(query):
@@ -316,5 +512,9 @@ if __name__ == "__main__":
         cmd_status(force=True)
     elif cmd == "json":
         cmd_json()
+    elif cmd == "auto" and len(sys.argv) == 3 and sys.argv[2] in ("on", "off"):
+        cmd_auto(sys.argv[2] == "on")
+    elif cmd == "where":
+        cmd_where()
     else:
         sys.exit(__doc__)

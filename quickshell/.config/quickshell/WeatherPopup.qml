@@ -9,6 +9,11 @@
 //   days     4 days: glyph, what, high / low bar, rain %
 //   footer   Refresh · Change place · age
 //
+// My location (⌖, the hero's top-right corner) (`weather.py auto on|off`): follow where the laptop is — only
+// while Settings › Network › Location allows it (off: the button opens that
+// page). The place line then shows the crosshair, and "approx." when the fix
+// came from the IP rather than Wi-Fi. Picking a place stops following.
+//
 // Change place (or right-click the pill) swaps chips / hours / days for the
 // place picker, in the panel itself: type → `weather.py search` (Open-Meteo
 // geocoding, debounced) → ↑ ↓ / hover, Enter / click → `weather.py set`.
@@ -50,6 +55,24 @@ PanelPopup {
         onExited: { pop.load(); if (pop.pillRef) pop.pillRef.refresh(); }
     }
     onOpened: { picking = false; load(); }
+
+    // ── My location ─────────────────────────────────────────────────────────
+    readonly property bool following: !!w && !!w.auto
+    readonly property bool locAllowed: !!w && !!w.allowed
+    Process {
+        id: autoProc
+        onExited: { pop.load(); if (pop.pillRef) pop.pillRef.refresh(); }
+    }
+    Process {
+        id: settingsProc
+        command: [Theme.home + "/.local/bin/qs", "ipc", "call", "settings", "open", "network"]
+    }
+    function toggleFollow() {
+        if (autoProc.running) return;
+        if (!following && !locAllowed) { close(); settingsProc.running = true; return; }
+        autoProc.command = [Theme.hypr + "/weather.py", "auto", following ? "off" : "on"];
+        autoProc.running = true;
+    }
 
     // ── the place picker ────────────────────────────────────────────────────
     property bool picking: false
@@ -167,12 +190,21 @@ PanelPopup {
         spacing: 14
 
         // ── hero ────────────────────────────────────────────────────────────
-        Row {
+        // ⌖ My location sits in its own corner: the text column is sized to
+        // stop short of it and elides, so a long place / "Updating…" in the
+        // footer can never run into it (it used to share the footer row)
+        Item {
+            id: hero
             width: parent.width
-            spacing: 16
+            height: heroRow.height
             opacity: pop.stage(0)
             transform: Translate { y: 12 * (1 - pop.stage(0)) }
+        Row {
+            id: heroRow
+            width: parent.width
+            spacing: 16
             Item {
+                id: orb
                 width: 104
                 height: 104
                 Rectangle {
@@ -199,10 +231,13 @@ PanelPopup {
                 }
             }
             Column {
+                id: heroText
                 anchors.verticalCenter: parent.verticalCenter
+                width: hero.width - orb.width - heroRow.spacing - followBtn.width - 10
                 spacing: 2
                 Row {
                     spacing: 10
+                    width: parent.width
                     Text {
                         text: pop.ok ? pop.w.temp + "°" : "–"
                         color: Theme.text
@@ -212,7 +247,10 @@ PanelPopup {
                     }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - parent.children[0].width - parent.spacing
                         Text {
+                            width: parent.width
+                            elide: Text.ElideRight
                             text: pop.ok ? pop.w.desc : pop.w && pop.w.why === "unset" ? "No place set" : "Weather unavailable"
                             color: pop.tint
                             font.family: Theme.font
@@ -220,6 +258,8 @@ PanelPopup {
                             font.weight: Font.Bold
                         }
                         Text {
+                            width: parent.width
+                            elide: Text.ElideRight
                             text: pop.ok ? "feels like " + pop.w.feels + "°" : pop.w && pop.w.why === "unset" ? "Pick a place below" : "offline?"
                             color: Theme.overlay1
                             font.family: Theme.font
@@ -228,12 +268,35 @@ PanelPopup {
                     }
                 }
                 Text {
-                    text: "\u{f034e}  " + (pop.ok ? pop.w.place : "—")
+                    // crosshair = following; "approx." = an IP fix
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: (pop.following ? "\u{f01a4}  " : "\u{f034e}  ") + (pop.ok ? pop.w.place : "—")
+                          + (!pop.following ? "" : !pop.locAllowed ? "  ·  location sharing off"
+                             : pop.w.source === "ip" ? "  ·  approx." : "")
                     color: Theme.subtext0
                     font.family: Theme.font
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                 }
+            }
+        }
+            IconBtn {
+                id: followBtn
+                anchors.right: parent.right
+                anchors.top: parent.top
+                size: 30
+                icon: pop.following ? "\u{f01a4}" : "\u{f0f45}"      // crosshairs-gps / -off
+                active: pop.following
+                activeFg: pop.tint
+                enabled: !autoProc.running && !setProc.running
+                tipEdge: Edges.Top                    // above the card, not over the hero
+                tip: autoProc.running ? "Finding where you are…"
+                   : pop.following ? (pop.locAllowed ? "Following your location — click to stop"
+                                                     : "Paused: location sharing is off (Settings › Network) — click to stop following")
+                   : pop.locAllowed ? "Use my location (and follow it)"
+                   : "My location needs location sharing — opens Settings › Network"
+                onClicked: pop.toggleFollow()
             }
         }
 
@@ -568,6 +631,7 @@ PanelPopup {
             height: 32
             opacity: pop.stage(3)
             Row {
+                id: footBtns
                 spacing: 8
                 anchors.verticalCenter: parent.verticalCenter
                 IconBtn {
@@ -589,8 +653,14 @@ PanelPopup {
                 }
             }
             Text {
+                // bounded by the buttons: "Updating…" widening Refresh
+                // shortens this (elided) instead of running under it
+                anchors.left: footBtns.right
+                anchors.leftMargin: 10
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
                 text: pop.picking ? "Open-Meteo geocoding"
                     : pop.ok ? (pop.w.stale ? "stale · " : "") + "updated " + pop.w.age + " min ago · Open-Meteo" : ""
                 color: pop.ok && pop.w.stale ? Theme.peach : Theme.overlay0
