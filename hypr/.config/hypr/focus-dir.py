@@ -44,9 +44,13 @@ STICK = 20      # tiled neighbours are a gap + two borders apart (8 px here)
 
 
 def ipc(cmd):
+    # translate BEFORE connecting: on a cold cache translate_request() runs
+    # `hyprctl version`, which Hyprland can't answer while it sits waiting for
+    # this already-open connection's request -> 3 s deadlock per request.
+    data = translate_request(cmd).encode()
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(SOCK)
-    s.sendall(translate_request(cmd).encode())
+    s.sendall(data)
     out = b""
     while chunk := s.recv(65536):
         out += chunk

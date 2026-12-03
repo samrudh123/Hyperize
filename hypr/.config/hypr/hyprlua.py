@@ -44,7 +44,20 @@ def _version_tuple(tag):
     return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
+_MODE = None     # per-process memo: the version check runs at most once
+
+
 def is_lua():
+    # NB for socket callers: call this (via translate_request) BEFORE opening a
+    # .socket.sock connection. On a cold cache it runs `hyprctl version`, and
+    # Hyprland won't answer that while it waits on your open connection.
+    global _MODE
+    if _MODE is None:
+        _MODE = _detect_lua()
+    return _MODE
+
+
+def _detect_lua():
     force = os.environ.get("HYPERIZE_HYPR_LUA")
     if force in ("0", "1"):
         return force == "1"

@@ -57,9 +57,13 @@ BASE = _base()
 
 def request(text):
     """One command on Hyprland's control socket (no hyprctl, so no PATH needs)."""
+    # translate BEFORE connecting: on a cold cache translate_request() runs
+    # `hyprctl version`, which Hyprland can't answer while it sits waiting for
+    # this already-open connection's request -> 3 s deadlock per request.
+    data = translate_request(text).encode()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(f"{BASE}/.socket.sock")
-        s.sendall(translate_request(text).encode())
+        s.sendall(data)
         chunks = []
         while chunk := s.recv(65536):
             chunks.append(chunk)

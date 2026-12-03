@@ -94,9 +94,13 @@ def request(text):
     this off PATH entirely — exec-once children do not get ~/.local/bin, and
     a compaction can issue a dozen commands at once.
     """
+    # translate BEFORE connecting: on a cold cache translate_request() runs
+    # `hyprctl version`, which Hyprland can't answer while it sits waiting for
+    # this already-open connection's request -> 3 s deadlock per request.
+    data = translate_request(text).encode()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect(f"{BASE}/.socket.sock")
-        s.sendall(translate_request(text).encode())
+        s.sendall(data)
         chunks = []
         while True:
             chunk = s.recv(65536)
