@@ -490,8 +490,10 @@ bind("", "XF86AudioNext",  exec("playerctl next"),       "Next track",  { locked
 bind("", "XF86AudioPause", exec("playerctl play-pause"), "Play/pause",  { locked = true })
 bind("", "XF86AudioPlay",  exec("playerctl play-pause"), "Play/pause",  { locked = true })
 bind("", "XF86AudioPrev",  exec("playerctl previous"),   "Previous track", { locked = true })
--- lid close -> lock
-bind("", "switch:on:Lid Switch", exec("hyprlock"), "Lock on lid close", { locked = true })
+-- Lid close: no bind here. logind suspends on lid close and hypridle's
+-- before_sleep_cmd locks first (it holds suspend until the lock is up).
+-- A lid bind that also ran hyprlock raced it, and re-fired on resume with
+-- the lid still shut: each extra hyprlock failed PAM and fed pam_faillock.
 
 -- ─── Window rules ──────────────────────────────────────────────────────────
 local rule = hl.window_rule
