@@ -44,7 +44,7 @@ Online version: https://claude.ai/artifact/QtvkUqWFVMf9392AwsNaea
 | ⤷ ⏻ power pill / `SUPER + SHIFT + X` | power panel: Lock · Suspend · Log out · Restart · Power off (the last three: click twice) |
 | ⤷ clipboard pill | panel: search, All / Text / Images (Tab), Enter copies, Del removes, Clear all (click twice) |
 | ⤷ camera pill | click: capture panel (right-click: region screenshot · middle: start / stop recording) — screenshot region / window / screen, record screen / region / window (+ OBS), sound source |
-| ⤷ weather (bottom) / `SUPER + ALT + L` | click: panel — now, 12 hours, 4 days, sunrise / sunset; right-click: change place. ⌖ (top-right) **My location**: follow where the laptop is (Wi-Fi → BeaconDB, else IP; "approx." = IP) — needs **Settings › Network › Location** on; picking a place stops it |
+| ⤷ weather (bottom) / `SUPER + ALT + L` | click: panel — now, 12 hours, 4 days, sunrise / sunset; right-click: change place. ⌖ (top-right) **My location**: follow where the laptop is (**Approximate**, the default: your IP → ipinfo.io, city-level, shown as "approx."; **Precise**: nearby Wi-Fi → BeaconDB first — chosen in **Settings › Network › Location**, which must be on); picking a place stops it |
 | ⤷ timer (bottom) / `SUPER + ALT + F` | click: focus panel (right-click: start / pause / resume · middle: stop) — ring countdown, start / pause / +5 / stop, 25·50·90 lengths, pick the task (finished tasks drop off) |
 | ⤷ bottom player | **right-click** = music panel: cover, controls, **Equalizer** and synced **Lyrics** |
 | `SUPER + ALT + D` | Downloads panel (the bottom bar's downloads pill popup): pause / resume / remove / open, JDownloader |

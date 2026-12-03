@@ -21,12 +21,18 @@ following: auto, source, accuracy, checked, net), kept out of the dotfiles
 repo. Picking a place turns following off.
 
 Following (only while ~/.local/state/location/allowed exists — the Settings
-toggle): `status` / `json` look again when the network connection changes or
-30 min have passed, and move the place when it's > 2 km off:
-  1. Wi-Fi: the nearby access points (MAC + signal; SSIDs ending in _nomap
-     are left out) → BeaconDB (api.beacondb.net, open data) — tens of metres
-     where it has coverage; the name from OpenStreetMap Nominatim (reverse).
-  2. else IP → ipinfo.io: city-level, and has been hundreds of km off.
+toggle): `status` / `json` look again when the network connection changes,
+30 min have passed or the precision was changed, and move the place when
+it's > 2 km off. Precision (~/.local/state/location/precision, Settings ›
+Network › Location; no file = approx):
+  approx   IP only → ipinfo.io: city-level (no Wi-Fi scan, nothing about
+           the surroundings leaves the laptop); has been hundreds of km off
+           on mobile data, where the carrier's hub city is what it sees.
+  precise  1. Wi-Fi: the nearby access points (MAC + signal; SSIDs ending
+              in _nomap are left out) → BeaconDB (api.beacondb.net, open
+              data) — tens of metres where it has coverage;
+           2. else the IP, as approx.
+The name comes from ipinfo (IP) or OpenStreetMap Nominatim (reverse, Wi-Fi).
 
 Cache: ~/.cache/weather/forecast.json. When a fetch fails the last forecast
 stays up, marked stale, until it is 3 h old.
@@ -50,6 +56,7 @@ MAX_AGE = 15 * 60
 STALE_LIMIT = 3 * 3600
 STATE_HOME = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
 LOCATION_ALLOWED = os.path.join(STATE_HOME, "location", "allowed")   # Settings › Network › Location
+LOCATION_PRECISION = os.path.join(STATE_HOME, "location", "precision")  # "precise" | "approx" (default)
 FOLLOW_EVERY = 30 * 60                    # look again after this long (or a network change)
 FOLLOW_MOVE_KM = 2                        # closer than this: keep the place (and its name)
 UA = "quickshell-weather/1"
@@ -95,6 +102,15 @@ def ll(loc):
 # ── following the laptop ─────────────────────────────────────────────────────
 def location_allowed():
     return os.path.exists(LOCATION_ALLOWED)
+
+
+def location_precision():
+    """"precise" (Wi-Fi → BeaconDB, else IP) only when chosen; else "approx" (IP only)."""
+    try:
+        with open(LOCATION_PRECISION) as f:
+            return "precise" if f.read().strip() == "precise" else "approx"
+    except OSError:
+        return "approx"
 
 
 def nmcli(*args):
@@ -177,9 +193,12 @@ def place_name(lat, lon):
     return f"{abs(lat):.2f}°{'N' if lat >= 0 else 'S'} {abs(lon):.2f}°{'E' if lon >= 0 else 'W'}"
 
 
-def locate_now():
-    """Where this laptop is: {lat, lon, accuracy, source, name?} or None."""
-    return wifi_fix() or ip_fix()
+def locate_now(mode=None):
+    """Where this laptop is: {lat, lon, accuracy, source, name?} or None.
+    approx never scans for Wi-Fi nor talks to BeaconDB."""
+    if (mode or location_precision()) == "precise":
+        return wifi_fix() or ip_fix()
+    return ip_fix()
 
 
 def km(a, b):
@@ -197,7 +216,9 @@ def follow(loc, force=False):
     net = network_id()
     if not net:                               # offline: nothing to ask
         return loc
-    if not force and loc.get("net") == net and time.time() - loc.get("checked", 0) < FOLLOW_EVERY:
+    mode = location_precision()
+    if (not force and loc.get("net") == net and loc.get("mode", "precise") == mode
+            and time.time() - loc.get("checked", 0) < FOLLOW_EVERY):
         return loc
     import fcntl
     os.makedirs(CACHE_DIR, exist_ok=True)
@@ -206,8 +227,8 @@ def follow(loc, force=False):
             fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:                       # the bar and the panel at once: one asks
             return loc
-        fix = locate_now()
-        new = dict(loc, checked=time.time(), net=net)
+        fix = locate_now(mode)
+        new = dict(loc, checked=time.time(), net=net, mode=mode)
         if fix:
             if "lat" not in loc or km(loc, fix) > FOLLOW_MOVE_KM or loc.get("source") != fix["source"]:
                 new.update(lat=round(fix["lat"], 3), lon=round(fix["lon"], 3),
@@ -363,6 +384,7 @@ def follow_info(loc):
     """What the panel shows about following: on, allowed, how it was found."""
     raw = loc or read_location(raw=True) or {}
     return {"auto": bool(raw.get("auto")), "allowed": location_allowed(),
+            "precision": location_precision(),
             "source": raw.get("source", "") if raw.get("auto") else "",
             "accuracy": raw.get("accuracy") if raw.get("auto") else None}
 

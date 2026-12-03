@@ -2,7 +2,9 @@
 // (Quickshell.Networking), Bluetooth on/off and paired devices
 // (Quickshell.Bluetooth), and Location: whether this laptop may look up
 // where it is (~/.local/state/location/allowed — weather.py's "My location"
-// needs it). Scanning / joining lives in the network panel.
+// needs it) and how precisely (location/precision: "approx" = IP only, the
+// default when there's no file; "precise" = nearby Wi-Fi → BeaconDB first).
+// Scanning / joining lives in the network panel.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -26,6 +28,23 @@ SettingsPage {
     Process {
         id: locWrite
         onExited: locRead.running = true
+    }
+    property bool locPrecise: false           // no file = approximate
+    Process {
+        id: precRead
+        running: true
+        command: ["cat", page.locDir + "/precision"]
+        stdout: StdioCollector { onStreamFinished: page.locPrecise = text.trim() === "precise" }
+    }
+    Process {
+        id: precWrite
+        onExited: precRead.running = true
+    }
+    function setPrecise(on) {
+        locPrecise = on;
+        precWrite.command = ["sh", "-c", "mkdir -p \"$1\" && printf '%s\\n' \"$2\" > \"$1/precision\"",
+                             "sh", locDir, on ? "precise" : "approx"];
+        precWrite.running = true;
     }
     function setLocation(on) {
         locAllowed = on;
@@ -171,10 +190,30 @@ SettingsPage {
             }
         }
         SettingsRow {
+            icon: page.locPrecise ? "\u{f01a4}" : "\u{f034e}"     // crosshairs-gps / map-marker
+            iconColor: Theme.green
+            title: "Precision"
+            subtitle: page.locPrecise
+                ? "Precise — nearby Wi-Fi, to tens of metres"
+                : "Approximate — your city, from your IP only"
+            keywords: "location precision precise approximate accuracy ip wifi beacondb ipinfo privacy"
+            Segmented {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 220
+                height: 32
+                options: ["Approximate", "Precise"]
+                currentIndex: page.locPrecise ? 1 : 0
+                accent: Theme.green
+                onSelected: i => { if ((i === 1) !== page.locPrecise) page.setPrecise(i === 1); }
+            }
+        }
+        SettingsRow {
             icon: "\u{f02fd}"                                       // information-outline
             iconColor: Theme.overlay1
             title: "How it's found"
-            subtitle: "Nearby Wi-Fi addresses (not names) → BeaconDB, open data, to tens of metres; else your IP → ipinfo.io, city-level. Names: OpenStreetMap. On a network change or every 30 min."
+            subtitle: page.locPrecise
+                ? "Nearby Wi-Fi addresses (not names) → BeaconDB, open data, to tens of metres; else your IP → ipinfo.io. Names: OpenStreetMap. On a network change or every 30 min."
+                : "Your IP → ipinfo.io, city-level (no Wi-Fi scan; nothing about your surroundings is sent). Can be off by a city on mobile data. On a network change or every 30 min."
             keywords: "location privacy beacondb ipinfo openstreetmap nominatim"
             last: true
         }
