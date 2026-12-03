@@ -16,7 +16,62 @@ screen recording, tasks with deadlines, and the scripts that tie it together.
 
 ## What's New!!
 
-### ❄️ Winter — the first seasonal theme <sub>(Nov 2026)</sub>
+### 🐧 Arch Linux support <sub>(Dec 3, 2026)</sub>
+
+Hyperize now runs on **Arch Linux** as well as Ubuntu, from the same repo and
+the same `main` branch. `install.sh` detects the distro and installs from
+`packages/pacman.txt` (official repos only, no AUR) or `packages/apt.txt`.
+
+| | |
+|:---:|:---:|
+| ![fastfetch greeting on Ubuntu](screenshots/fastfetch-ubuntu.png) | ![fastfetch greeting on Arch](screenshots/fastfetch-arch.png) |
+| The terminal greeting on Ubuntu — the two-colour Ubuntu logo | …and on Arch — the Arch logos are drawn in the accent alone |
+
+- **Hyprland 0.57's Lua config.** 0.57 dropped `hyprland.conf`, so the whole
+  config was ported to `hyprland.lua`. It lives next to the 0.53
+  `hyprland.conf`, and each Hyprland reads only its own file.
+- **The scripts didn't change.** `~/.local/bin/hyprctl` turns the old
+  `hyprctl keyword` / `hyprctl dispatch` calls into Lua when the config is Lua,
+  and passes them straight through on 0.53. Quickshell does the same in
+  `Theme.dispatch()`. The settings scripts (keybinds, blur, night light,
+  theme) write their state in both formats.
+- **Fewer builds.** Quickshell, yazi and nwg-drawer come from the Arch repos,
+  so `install.sh` finishes in about 5 minutes instead of 20. Brave, Zoom and
+  Vesktop are Flatpaks there.
+- **SSH keys unlock with your login** on Arch: gcr's agent keeps the key's
+  passphrase in the login keyring (see [Install](#install)).
+- A git hook reloads Hyprland after a `git pull` that changes `hypr/`, so
+  the running desktop picks up the new config straight away.
+- The Ubuntu version is tagged `ubuntu-0.53`, the last commit before the port.
+
+### Earlier this week
+
+- **Drives pill** <sub>(Nov 30)</sub> — plug in a pendrive, SD card or USB
+  disk and it mounts by itself, with an icon in the bottom bar. Its panel
+  shows free space and has Open / Eject per drive. Eject flushes the drive,
+  powers it off and names the app that still has files open on it.
+- **Weather follows you** <sub>(Dec 2)</sub> — ⌖ **My location** in the
+  weather panel tracks where the laptop is: nearby Wi-Fi access points via
+  BeaconDB, or the IP address as a fallback. It is off until you turn on
+  Settings › Network › Location. New keys: `SUPER+ALT+L` opens the weather
+  panel and `SUPER+ALT+F` the focus timer.
+- **Zen tiles like Hyprland** <sub>(Dec 2)</sub> — tiles now use dwindle, like
+  Hyprland: the focused tile splits, splits alternate between horizontal and
+  vertical, resizing moves the divider, and focus moves the way Hyprland's
+  does.
+- **Notifications** <sub>(Dec 2)</sub> — closing a popup no longer leaves the
+  others overlapping for a moment. Notifications that arrive while the
+  centre is open unfold into the list. `Delete` dismisses one from the
+  keyboard. Grouped KDE Connect chats keep their line breaks.
+- **yazi** <sub>(Dec 2)</sub> — in "Open with", `=` makes the app the default
+  for that file type.
+- **swayimg 5** <sub>(Dec 3)</sub> — its config was ported to the new
+  `init.lua`, keeping the theme and the `w` recolour toggle.
+- **Lock screen** <sub>(Dec 3)</sub> — it always asks for the password after
+  waking (no mouse-move unlock), and closing the lid no longer starts a
+  second hyprlock that could count as failed logins.
+
+### ❄️ Winter — the first seasonal theme <sub>(Nov 24)</sub>
 
 Two new themes in the theme picker (`SUPER+SHIFT+T`): **Winter Night** (dark)
 and **Winter Day** (its light flavour, `m` in the picker). Besides an icy
@@ -24,12 +79,13 @@ palette for every themed app, they bring the season onto the desktop itself:
 
 | | |
 |:---:|:---:|
-| ![Switching to Winter Night with the circle-reveal transition](screenshots/winter-theme-switch.webp) | ![Drawing in the snow while the screen is snowed in](screenshots/winter-snow-drawing.webp) |
-| Picking Winter Night — the wallpaper changes with a circle reveal | Snowed in while idle — hold `Shift` and draw in the snow |
 | ![Settings panel with frosted corners and snow on top](screenshots/winter-settings-frost.jpg) | ![A closed panel's snow falling off](screenshots/winter-snow-drop.jpg) |
 | Snow settles on top of panels; frost creeps into their corners | Close a panel and the snow on it falls off |
 | ![Frost growing around the screen edges, snow piling up](screenshots/winter-frost.jpg) | ![Screen half filled with snow](screenshots/winter-snow-in.jpg) |
 | Leave it alone: the screen frosts over… | …and fills with snow. Move the mouse to wipe it away |
+
+![Drawing in the snow while the screen is snowed in](screenshots/winter-snow-drawing.webp)
+<sub>Snowed in while idle — hold `Shift` and draw in the snow.</sub>
 
 - **Snowfall** — flakes drift down over the desktop, gusting now and then, and
   swerve around the mouse pointer. Light / Normal / Heavy.
@@ -42,8 +98,10 @@ palette for every themed app, they bring the season onto the desktop itself:
   after a while. Never while a video is playing.
 - **Frosted panels** (ice feathers in the corners) and twinkling **fairy
   lights** along the top bar.
-- **Seasonal wallpaper** — a live aurora over a snowy lake (Night) or a lone
-  tree in snow (Day). Your own wallpaper comes back when you leave the season.
+- **Seasonal wallpaper** — Winter Day switches to a lone tree in snow, and
+  your own wallpaper comes back when you leave it. Winter Night keeps the
+  wallpaper you have (the live aurora over a snowy lake in the hero shot is
+  in the wallpaper picker).
 - Every effect has its own switch in **Settings › Appearance › Season**
   (`SUPER+I`), plus a one-click **Back to &lt;your previous theme&gt;**.
   Snowfall stops by itself on low battery and under fullscreen windows.
@@ -53,8 +111,10 @@ palette for every themed app, they bring the season onto the desktop itself:
 - The shell now runs under `qs-run.sh`, which restarts Quickshell if it ever
   crashes.
 
-### Earlier this month
+### Earlier in November
 
+- **Zoom, themed** <sub>(Nov 27)</sub> — follows dark / light mode, its file
+  dialogs open in yazi, and its pop-up windows float.
 - **Zen as a tiling browser** <sub>(Nov 20–21)</sub> — a tab or split view is a
   *workspace*: `Ctrl+T` tiles a new page where the cursor is, `Alt+1..0` jumps
   between workspaces, `Alt+Tab` opens a workspace picker, `Alt+arrows` /

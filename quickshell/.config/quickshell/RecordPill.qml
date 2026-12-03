@@ -85,5 +85,7 @@ Pill {
         function toggle(): void { panel.toggle(); }
         function open(): void { panel.open(); }
         function close(): void { panel.close(); }
+        // straight to the window picker: `qs ipc call capture window shot|record`
+        function window(kind: string): void { panel.open(); panel.startPick(kind === "record" ? "record" : "shot"); }
     }
 }

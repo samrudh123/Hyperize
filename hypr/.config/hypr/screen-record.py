@@ -15,6 +15,8 @@ Two backends:
                same popup asks where to move it (Esc leaves it in OBS's folder).
 
   screen-record.py start [screen|region|window]   wf-recorder
+  screen-record.py start window ADDRESS           that window (the capture panel's
+                                                  window picker), no slurp
   screen-record.py start audio                    sound only (ffmpeg from PulseAudio:
                                                   the Sound choice — Desktop, or
                                                   Microphone; None = Desktop) → .m4a
@@ -169,7 +171,22 @@ def audio_start():
     notify("Audio recording failed to start", f"see {LOG}", "-u", "critical")
 
 
-def wf_start(mode):
+def window_box(addr):
+    """Focus window ADDRESS (bringing its workspace on screen and raising it
+    over floating windows: wf-recorder -g records the screen there) and
+    return its 'x,y wxh', or None when it is gone."""
+    addr = "0x" + addr.removeprefix("0x")
+    subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{addr}"], capture_output=True)
+    time.sleep(0.3)                     # the workspace fade (180 ms) + a frame
+    clients = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True).stdout or "[]")
+    c = next((c for c in clients if c.get("address") == addr), None)
+    if not c:
+        return None
+    (x, y), (w, h) = c["at"], c["size"]
+    return f"{x},{y} {w}x{h}"
+
+
+def wf_start(mode, addr=None):
     if wf_state() or obs_recording():
         return
     if mode == "audio":
@@ -186,8 +203,10 @@ def wf_start(mode):
             return
         where = ["-g", geom]
     elif mode == "window":
-        geom = slurp(window_boxes())
+        geom = window_box(addr) if addr else slurp(window_boxes())
         if not geom:
+            if addr:
+                notify("Recording not started", "that window is gone")
             return
         where = ["-g", geom]
     else:
@@ -441,7 +460,7 @@ def main():
     args = sys.argv[1:] or ["toggle"]
     cmd = args[0]
     if cmd == "start":
-        wf_start(args[1] if len(args) > 1 else "screen")
+        wf_start(args[1] if len(args) > 1 else "screen", args[2] if len(args) > 2 else None)
     elif cmd == "stop":
         if not wf_stop() and obs_running():
             obs_cmd("stop")

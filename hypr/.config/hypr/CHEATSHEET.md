@@ -176,7 +176,7 @@ Starting Zen lands on the workspace you used last, not a new tab.
 | `SUPER + SHIFT + S` | Drag a region → clipboard + file |
 | `Print` | Whole screen → clipboard + file |
 | `SHIFT + Print` | Active window → clipboard + file |
-| `SUPER + R` | Capture panel (the top bar's camera pill): screenshot region / window / screen, record screen / region / window / **audio only** (+ OBS), sound source |
+| `SUPER + R` | Capture panel (the top bar's camera pill): screenshot region / window / screen, record screen / region / window / **audio only** (+ OBS), sound source. **Window** opens a window picker (live pictures, workspace badge; arrows + Enter, Esc back) — `qs ipc call capture window shot\|record` opens it directly |
 | `SUPER + SHIFT + V` | Clipboard history (the top bar popup) |
 
 Every capture is put on the clipboard and then a popup asks whether to keep it

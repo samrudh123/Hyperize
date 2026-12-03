@@ -10,8 +10,18 @@
 //            ffmpeg → .m4a) · In OBS (when OBS is open)
 //   sound    Desktop · Microphone · None (wf-recorder; OBS has its own mixer)
 //   footer   Open OBS · Recordings folder
+//
+// Window (either row) swaps the panel's content for a window picker: a card
+// per window — a live picture for those on a workspace that is on screen
+// (toplevel capture; one on a hidden workspace would come back blank, see
+// WorkspacePicker "window stills"), else the app icon — with its title and
+// workspace. Picking one focuses it (its workspace comes on screen) and
+// shoots / records it once the panel is gone: screenshot.sh window ADDRESS,
+// screen-record.py start window ADDRESS. Esc / Back returns to the panel.
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Wayland
 
 PanelPopup {
     id: pop
@@ -25,27 +35,84 @@ PanelPopup {
     readonly property var st: rec ? rec.st : ({})
     tint: recording ? (st.state === "paused" ? Theme.yellow : Theme.red) : Theme.flamingo
 
-    // Screen shots wait until the panel is really gone: the card's fade-out
-    // (200 ms) and then the window unmapping, plus a beat for the compositor
-    // to present a frame without it — otherwise grim caught the panel mid-fade.
-    // Region/Window go straight away (slurp / the active window aren't hurt).
-    property bool screenPending: false
-    function shot(mode) {
+    // Screen and window captures wait until the panel is really gone: the
+    // card's fade-out (200 ms) and then the window unmapping, plus a beat for
+    // the compositor to present a frame without it — otherwise grim caught
+    // the panel mid-fade. Windows too: grim -g / wf-recorder -g take the
+    // window's box off the screen, and the card hangs down over the top of
+    // the window under it (window shots came out with the panel's camera
+    // header in them). Region goes straight away (slurp waits for the drag).
+    property var pending: null                // what to run once the panel is gone
+    function afterClose(fn) {
+        pending = fn;
         close();
-        if (mode === "screen") { screenPending = true; screenFallback.restart(); }
-        else rec.shot(mode);
+        screenFallback.restart();
     }
-    function fireScreen() {
-        if (!screenPending) return;
-        screenPending = false;
+    function shot(mode) {
+        if (mode === "region") { close(); rec.shot(mode); }
+        else afterClose(() => rec.shot(mode));
+    }
+    function firePending() {
+        if (!pending) return;
+        const fn = pending;
+        pending = null;
         screenFallback.stop();
-        rec.shot("screen");
+        fn();
     }
-    onShownChanged: if (!shown && screenPending) screenAfterHide.restart()
-    onOpened: { screenPending = false; screenAfterHide.stop(); screenFallback.stop(); }
-    Timer { id: screenAfterHide; interval: 200; onTriggered: pop.fireScreen() }
-    Timer { id: screenFallback; interval: 900; onTriggered: pop.fireScreen() }   // if `shown` never flips
-    function record(args) { close(); rec.run(args); }
+    onShownChanged: if (!shown && pending) screenAfterHide.restart()
+    onOpened: { pending = null; picking = ""; screenAfterHide.stop(); screenFallback.stop(); }
+    Timer { id: screenAfterHide; interval: 200; onTriggered: pop.firePending() }
+    Timer { id: screenFallback; interval: 900; onTriggered: pop.firePending() }   // if `shown` never flips
+
+    // ── window picker ───────────────────────────────────────────────────────
+    property string picking: ""               // "shot" | "record" while it is up
+    property var pickWins: []                 // taken when it opens; no reshuffling
+    readonly property color pickTint: picking === "record" ? Theme.red : Theme.flamingo
+    property real pickFade: 1
+    NumberAnimation { id: pickIn; target: pop; property: "pickFade"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+    function onScreen(t) { return !!t && !!t.workspace && t.workspace.id > 0 && t.workspace.active; }
+    // windows on screen first, then most recently focused first
+    function windowList() {
+        return Hyprland.toplevels.values
+            .filter(t => t.workspace && t.workspace.id > 0)
+            .sort((a, b) => (onScreen(b) - onScreen(a))
+                || ((a.lastIpcObject.focusHistoryID ?? 999) - (b.lastIpcObject.focusHistoryID ?? 999)));
+    }
+    function startPick(kind) {
+        const kb = !!focusedInside();         // came from the keyboard: put it on the first card
+        Hyprland.refreshToplevels();
+        picking = kind;
+        pickWins = windowList();
+        winFlick.contentY = 0;
+        pickIn.restart();
+        if (kb) pickFocus.restart();
+    }
+    function stopPick() {
+        picking = "";
+        pop.card.forceActiveFocus();
+    }
+    function pickWindow(t) {
+        const addr = t.address;
+        if (picking === "record") afterClose(() => rec.run("start window " + addr));
+        else afterClose(() => rec.shot("window " + addr));
+    }
+    escapeAction: () => {
+        if (!picking) return false;
+        stopPick();
+        return true;
+    }
+    Timer {
+        id: pickFocus
+        interval: 60
+        onTriggered: { const c = winRep.itemAt(0); if (c) pop.kbFocus(c); }
+    }
+    // Recordings the same: started (Screen, In OBS) or stopped (the stop
+    // card) right away, their first / last frames had the panel fading out
+    // in them. Region (slurp first) and Audio (no picture) go straight away.
+    function record(args) {
+        if (args === "start region" || args === "start audio") { close(); rec.run(args); }
+        else afterClose(() => rec.run(args));
+    }
 
     function stage(k) { return Math.max(0, Math.min(1, (pop.intro - k * 0.12) / (1 - k * 0.12))); }
 
@@ -131,16 +198,17 @@ PanelPopup {
                     font.weight: Font.Bold
                 }
                 Text {
-                    text: pop.recording ? (pop.st.state === "paused" ? "paused · " : "") + (pop.rec ? pop.rec.clock(pop.st.elapsed || 0) : "")
+                    text: pop.picking ? "pick a window to " + (pop.picking === "record" ? "record" : "screenshot")
+                        : pop.recording ? (pop.st.state === "paused" ? "paused · " : "") + (pop.rec ? pop.rec.clock(pop.st.elapsed || 0) : "")
                         : "screenshots ask where to save"
-                    color: pop.recording ? pop.tint : Theme.overlay1
+                    color: pop.recording && !pop.picking ? pop.tint : Theme.overlay1
                     font.family: Theme.font
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                 }
                 // its own line: side by side it ran past the panel's edge
                 Text {
-                    visible: !pop.recording
+                    visible: !pop.recording && !pop.picking
                     text: "recordings ask where to save when you stop"
                     color: Theme.overlay1
                     font.family: Theme.font
@@ -150,10 +218,80 @@ PanelPopup {
             }
         }
 
+        // ── window picker ───────────────────────────────────────────────────
+        Item {
+            visible: pop.picking !== ""
+            width: parent.width
+            height: 30
+            readonly property color panelTint: pop.pickTint
+            opacity: pop.pickFade
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: (pop.picking === "record" ? "RECORD" : "SCREENSHOT") + "  ·  WINDOW"
+                color: Theme.overlay1
+                font.family: Theme.font
+                font.pixelSize: 10
+                font.weight: Font.Bold
+                font.letterSpacing: 1.2
+            }
+            IconBtn {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                size: 30
+                icon: "\u{f004d}"                       // arrow-left
+                text: "Back"
+                tip: "Back to capture (Esc)"
+                onClicked: pop.stopPick()
+            }
+        }
+        Flickable {
+            id: winFlick
+            visible: pop.picking !== "" && pop.pickWins.length > 0
+            width: parent.width
+            // three rows, then it scrolls
+            height: Math.min(contentHeight, 3 * 146 + 2 * winGrid.spacing + 6)
+            contentHeight: winGrid.height + 6
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            readonly property color panelTint: pop.pickTint
+            opacity: pop.pickFade
+            transform: Translate { y: 10 * (1 - pop.pickFade) }
+            function ensureVisible(it) {
+                const y = it.mapToItem(winGrid, 0, 0).y + winGrid.y;
+                if (y - 3 < contentY) contentY = Math.max(0, y - 3);
+                else if (y + it.height + 3 > contentY + height) contentY = y + it.height + 3 - height;
+            }
+            Grid {
+                id: winGrid
+                x: 3
+                y: 3
+                width: winFlick.width - 6
+                columns: 2
+                spacing: 8
+                Repeater {
+                    id: winRep
+                    model: pop.pickWins
+                    CaptureWinCard { panel: pop; grid: winGrid; flick: winFlick }
+                }
+            }
+        }
+        Text {
+            visible: pop.picking !== "" && pop.pickWins.length === 0
+            width: parent.width
+            topPadding: 18
+            bottomPadding: 18
+            horizontalAlignment: Text.AlignHCenter
+            text: "No windows open"
+            color: Theme.overlay1
+            font.family: Theme.font
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+        }
+
         // ── recording: stop ─────────────────────────────────────────────────
         Rectangle {
             id: stopCard
-            visible: pop.recording
+            visible: pop.recording && !pop.picking
             width: parent.width
             height: 64
             radius: 16
@@ -190,6 +328,7 @@ PanelPopup {
 
         // ── screenshot ──────────────────────────────────────────────────────
         Column {
+            visible: !pop.picking
             width: parent.width
             spacing: 6
             opacity: pop.stage(1)
@@ -200,14 +339,14 @@ PanelPopup {
                 width: parent.width
                 spacing: 8
                 Tile { width: (shotRow.width - 16) / 3; glyph: "\u{f019f}"; label: "Region"; onActivated: pop.shot("region") }
-                Tile { width: (shotRow.width - 16) / 3; glyph: "\u{f05b2}"; label: "Window"; onActivated: pop.shot("window") }
+                Tile { width: (shotRow.width - 16) / 3; glyph: "\u{f05b2}"; label: "Window"; onActivated: pop.startPick("shot") }
                 Tile { width: (shotRow.width - 16) / 3; glyph: "\u{f0379}"; label: "Screen"; onActivated: pop.shot("screen") }
             }
         }
 
         // ── record ──────────────────────────────────────────────────────────
         Column {
-            visible: !pop.recording
+            visible: !pop.recording && !pop.picking
             width: parent.width
             spacing: 6
             // red section: its Sound switch's focus ring too
@@ -222,7 +361,7 @@ PanelPopup {
                 readonly property int n: pop.st.obs ? 5 : 4
                 Tile { width: (recRow.width - (recRow.n - 1) * 8) / recRow.n; tint: Theme.red; glyph: "\u{f0379}"; label: "Screen"; enabled_: pop.st.wf !== false; onActivated: pop.record("start screen") }
                 Tile { width: (recRow.width - (recRow.n - 1) * 8) / recRow.n; tint: Theme.red; glyph: "\u{f019f}"; label: "Region"; enabled_: pop.st.wf !== false; onActivated: pop.record("start region") }
-                Tile { width: (recRow.width - (recRow.n - 1) * 8) / recRow.n; tint: Theme.red; glyph: "\u{f05b2}"; label: "Window"; enabled_: pop.st.wf !== false; onActivated: pop.record("start window") }
+                Tile { width: (recRow.width - (recRow.n - 1) * 8) / recRow.n; tint: Theme.red; glyph: "\u{f05b2}"; label: "Window"; enabled_: pop.st.wf !== false; onActivated: pop.startPick("record") }
                 // sound only — from what the Sound row picks (None = Desktop)
                 Tile {
                     width: (recRow.width - (recRow.n - 1) * 8) / recRow.n
@@ -271,6 +410,7 @@ PanelPopup {
 
         // ── footer ──────────────────────────────────────────────────────────
         Row {
+            visible: !pop.picking
             spacing: 8
             opacity: pop.stage(3)
             IconBtn {

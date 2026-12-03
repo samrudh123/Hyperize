@@ -1,5 +1,6 @@
 #!/bin/bash
 # Screenshots — SUPER+SHIFT+S (region), Print (screen), SHIFT+Print (window).
+#   screenshot.sh [region | screen | window [ADDRESS]]
 #
 # Every mode does the same: capture a timestamped PNG, put it on the
 # clipboard, then ask with a popup (screenshot-save.py) whether to keep it as
@@ -49,15 +50,28 @@ screen)
     LABEL="Screen captured"
     ;;
 window)
+    # `window` = the focused window; `window ADDRESS` = that one (the capture
+    # panel's window picker). It is focused first: that brings its workspace
+    # on screen and raises it above any floating window over it — grim takes
+    # the window's box off the screen, so what is on top is what you get.
+    # The pause covers the workspace fade (180 ms) plus a frame.
+    ADDR="${2:-}"
+    if [ -n "$ADDR" ]; then
+        ADDR="0x${ADDR#0x}"
+        hyprctl dispatch focuswindow "address:$ADDR" >/dev/null
+        sleep 0.3
+    fi
     # hyprctl clients/activewindow report the window box; grim wants "X,Y WxH".
-    GEOM=$(hyprctl activewindow -j | /usr/bin/python3 -c '
+    GEOM=$( { if [ -n "$ADDR" ]; then hyprctl clients -j; else hyprctl activewindow -j; fi; } | /usr/bin/python3 -c '
 import json, sys
-w = json.load(sys.stdin)
-if not w or not w.get("address"):
+d, want = json.load(sys.stdin), sys.argv[1]
+w = next((c for c in (d if isinstance(d, list) else [d])
+          if c and c.get("address") and (not want or c["address"] == want)), None)
+if not w:
     sys.exit(1)
 (x, y), (cx, cy) = w["at"], w["size"]
 print(f"{x},{y} {cx}x{cy}")
-') || { notify -u critical "Screenshot failed" "no active window"; exit 1; }
+' "$ADDR") || { notify -u critical "Screenshot failed" "$([ -n "$ADDR" ] && echo "that window is gone" || echo "no active window")"; exit 1; }
     grim -g "$GEOM" "$FILE" || { notify -u critical "Screenshot failed" "grim could not capture the window"; exit 1; }
     LABEL="Window captured"
     ;;
