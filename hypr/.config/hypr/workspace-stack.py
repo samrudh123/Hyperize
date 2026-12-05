@@ -36,6 +36,7 @@ import select
 import socket
 import sys
 import time
+import traceback
 
 try:    # Hyprland 0.57 (Lua config): old `dispatch` strings → hl.dsp.* (no-op on 0.53)
     from hyprlua import translate_request
@@ -74,6 +75,24 @@ DEBUG = os.environ.get("HYPR_STACK_DEBUG") == "1"
 def log(*a):
     if DEBUG:
         print("[workspace-stack]", *a, file=sys.stderr, flush=True)
+
+
+# exec-once children's stderr goes nowhere, and this daemon has died silently
+# more than once (gaps came back, nothing to show why). Errors always land here.
+ERRLOG = os.path.expanduser("~/.local/state/hypr-logs/workspace-stack.log")
+
+
+def log_error(what):
+    try:
+        os.makedirs(os.path.dirname(ERRLOG), exist_ok=True)
+        if os.path.exists(ERRLOG) and os.path.getsize(ERRLOG) > 256 * 1024:
+            os.replace(ERRLOG, ERRLOG + ".old")
+        with open(ERRLOG, "a") as f:
+            tb = traceback.format_exc() if sys.exc_info()[0] else ""
+            f.write(f"--- {time.strftime('%F %T')} {what}\n{tb}\n")
+    except OSError:
+        pass
+    log(what)
 
 
 def _base():
@@ -137,7 +156,8 @@ def plan():
     for c in clients:
         counts[c["workspace"]["id"]] = counts.get(c["workspace"]["id"], 0) + 1
 
-    active = query("activeworkspace")["id"]
+    # .get: mid-suspend / monitor reconfigure the reply can lack an id
+    active = query("activeworkspace").get("id", -1)
 
     occupied = set(counts)
     if RESERVE_ACTIVE and active >= 1:
@@ -180,45 +200,77 @@ def compact():
     return True
 
 
+def safe_compact():
+    try:
+        compact()
+    except (OSError, ValueError) as e:
+        # A window can vanish between the query and the dispatch; that is
+        # normal, and the next event will put things right.
+        log("compact failed:", e)
+    except Exception:
+        # Anything else is a bug, but must never kill the daemon: log it and
+        # keep listening.
+        log_error("compact crashed")
+
+
+def hyprland_alive():
+    return os.path.exists(f"{BASE}/.socket.sock")
+
+
+def listen():
+    """Follow the event socket until it closes. Returns normally on close."""
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.connect(f"{BASE}/.socket2.sock")
+    log("listening")
+
+    # Compact on (re)connect so we tidy up whatever state the session is in,
+    # including anything that happened while we were not listening.
+    safe_compact()
+
+    buf = b""
+    pending = None
+    with sock:
+        while True:
+            timeout = None if pending is None else max(0, pending - time.monotonic())
+            ready, _, _ = select.select([sock], [], [], timeout)
+
+            if ready:
+                data = sock.recv(8192)
+                if not data:
+                    return
+                buf += data
+                *lines, buf = buf.split(b"\n")
+                for line in lines:
+                    name = line.split(b">>", 1)[0].decode(errors="replace")
+                    if name in TRIGGERS:
+                        pending = time.monotonic() + DEBOUNCE
+
+            if pending is not None and time.monotonic() >= pending:
+                pending = None
+                safe_compact()
+
+
 def main():
     if "--once" in sys.argv[1:]:
         compact()
         return
 
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.connect(f"{BASE}/.socket2.sock")
-    log("listening")
-
-    # Compact once at startup so a reload of this script tidies up whatever
-    # state the session is already in.
-    compact()
-
-    buf = b""
-    pending = None
+    # Only Hyprland exiting ends the daemon. A dropped event socket or any
+    # other error reconnects after a short pause.
     while True:
-        timeout = None if pending is None else max(0, pending - time.monotonic())
-        ready, _, _ = select.select([sock], [], [], timeout)
-
-        if ready:
-            data = sock.recv(8192)
-            if not data:
-                log("socket closed — Hyprland exited")
-                return
-            buf += data
-            *lines, buf = buf.split(b"\n")
-            for line in lines:
-                name = line.split(b">>", 1)[0].decode(errors="replace")
-                if name in TRIGGERS:
-                    pending = time.monotonic() + DEBOUNCE
-
-        if pending is not None and time.monotonic() >= pending:
-            pending = None
-            try:
-                compact()
-            except (OSError, ValueError) as e:
-                # A window can vanish between the query and the dispatch; that
-                # is normal, and the next event will put things right.
-                log("compact failed:", e)
+        try:
+            listen()
+            reason = "event socket closed"
+        except Exception:
+            reason = "listener crashed"
+            log_error(reason)
+        if not hyprland_alive():
+            log("Hyprland exited")
+            return
+        if reason == "event socket closed":
+            log_error(reason + " (Hyprland still running)")
+        log(reason, "— reconnecting")
+        time.sleep(1)
 
 
 if __name__ == "__main__":
