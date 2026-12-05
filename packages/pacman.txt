@@ -23,7 +23,7 @@ blueman bluez-utils network-manager-applet kdeconnect
 # --- apps -------------------------------------------------------------------
 ghostty neovim nautilus btop obs-studio aria2 ffmpeg poppler glow fastfetch zathura zathura-pdf-poppler swayimg
 yazi papirus-icon-theme fortune-mod cowsay gnome-control-center
-firefox kdenlive spotify-launcher flatpak
+firefox kdenlive spotify-launcher telegram-desktop libreoffice-fresh flatpak
 
 # --- python used by the scripts ----------------------------------------------
 python python-gobject gtk3 gtk4 gtk-layer-shell python-pillow python-websockets python-numpy python-cairo
@@ -37,6 +37,8 @@ eza bat fd ripgrep fzf tmux git git-lfs curl unzip zip openssh stow xdg-utils xd
 ttf-jetbrains-mono-nerd ttf-firacode-nerd ttf-hack-nerd ttf-cascadia-code-nerd
 ttf-adwaitamono-nerd otf-geist-mono-nerd adwaita-fonts ttf-nerd-fonts-symbols
 noto-fonts noto-fonts-emoji ttf-ibm-plex
+# metric-compatible with Calibri, Cambria, Arial, Times (keeps .docx layout)
+ttf-carlito ttf-caladea ttf-liberation
 
 # --- build dependencies (build/mpvpaper, termfilechooser, zen, nwg) ---------
 base-devel pkgconf cmake meson ninja go
