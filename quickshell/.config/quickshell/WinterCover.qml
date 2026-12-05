@@ -1,13 +1,16 @@
 // Winter theme: left alone, the screen snows in (one per screen, shell.qml).
 // After SeasonState.idleAfter s with no input (and nothing inhibiting idle —
 // a playing video never gets snowed in) frost creeps in from the edges and a
-// drift rises from the bottom until snow fills the screen (~3 min).
+// drift rises from the bottom until snow fills the screen (fillSecs, ~3 min).
 // Back at the desk, moving the pointer wipes it away like a frosted window;
-// once most of it is wiped (or ~10 s after any other input) the rest melts.
-// A drawing (Shift was used) fades out slowly 15 s after the last move; if
+// once most of it is wiped (or SeasonState.meltAfter s after the last move)
+// the rest melts. A drawing (Shift was used) fades out slowly (drawFade)
+// drawStay s after the last move; if
 // idleness comes first, the drawing stays and fresh snow fills its strokes in.
 // Holding Shift: the pointer moves without wiping and it stays "idle" — the
 // snow keeps piling up (draw in the snow: wipe = pen down, Shift = pen up).
+// Shift + scroll resizes the brush (SeasonState.brushPx); a ring at the
+// pointer shows it while Shift is held and for a moment after a change.
 //
 // A click-through OVERLAY layer above everything (bars too), mapped only
 // while there is snow on it.
@@ -60,10 +63,14 @@ PanelWindow {
 
     // grow while idle, in steps (a still screen draws nothing in between);
     // wiped parts (a drawing) slowly fill back in while idle — Shift holding
-    // it up, or a new spell of idleness — ~10 s before a stroke starts to
-    // frost over, gone in ~20 s
+    // it up, or a new spell of idleness — gone in SeasonState.refillSecs
+    // (a stroke starts to frost over about halfway)
     property bool refilling: false            // a new idle spell is snowing the strokes over
     property int refillSteps: 0
+    // 500 ms steps; each takes off as much as leaves ~21 % of a stroke after
+    // the last one (then the mask is cleared)
+    readonly property int refillN: Math.max(2, Math.round(SeasonState.refillSecs * 2))
+    readonly property real refillA: 1 - Math.pow(0.21, 1 / refillN)
     Timer {
         interval: 500; repeat: true
         running: SeasonState.idleOn && SeasonState.idle
@@ -71,13 +78,15 @@ PanelWindow {
         onTriggered: {
             win.idleSecs += 0.5;
             const s = win.idleSecs;
-            win.frost = Math.max(win.frost, Math.min(1, s / 70));
-            win.level = Math.max(win.level, Math.min(1, Math.max(0, (s - 20) / 150)));
+            // (the shape of the default 170 s: frost done at 70, drift 20 → 170)
+            const k = SeasonState.fillSecs / 170;
+            win.frost = Math.max(win.frost, Math.min(1, s / (70 * k)));
+            win.level = Math.max(win.level, Math.min(1, Math.max(0, (s - 20 * k) / (150 * k))));
             if ((SeasonState.lifted || win.refilling) && win.wiped > 0) {
                 mask.refill = true;
                 mask.requestPaint();
                 // filled in for good: forget the strokes
-                if (++win.refillSteps >= 44) {
+                if (++win.refillSteps >= win.refillN) {
                     mask.clearReq = true;
                     win.wiped = 0;
                     win.grid = ({});
@@ -93,7 +102,7 @@ PanelWindow {
         function onIdleBegan(preview) {
             // a new spell of idleness: the drawing stays, and fresh snow
             // settles into its strokes gradually (the growth timer)
-            if (preview) win.idleSecs = Math.max(win.idleSecs, 60);
+            if (preview) win.idleSecs = Math.max(win.idleSecs, 60 * SeasonState.fillSecs / 170);
             win.refilling = win.wiped > 0;
         }
         function onIdleChanged() {
@@ -121,11 +130,14 @@ PanelWindow {
     // ── wiping ────────────────────────────────────────────────────────────
     property bool wiping: false
     onWipingChanged: SeasonState.cursorUsers += wiping ? 1 : -1
-    Component.onDestruction: if (wiping) SeasonState.cursorUsers -= 1
+    Component.onDestruction: {
+        if (wiping) SeasonState.cursorUsers -= 1;
+        if (ringOn) SeasonState.cursorUsers -= 1;
+    }
     property point last: Qt.point(-1, -1)
     property var grid: ({})                    // wiped cells (48×30)
     property int wiped: 0
-    readonly property int brush: 95            // px
+    readonly property int brush: SeasonState.brushPx   // px
     Connections {
         target: SeasonState
         enabled: win.wiping
@@ -173,15 +185,19 @@ PanelWindow {
             }
     }
     // the rest melts: after enough wiping, or a while after other input
-    // (15 s once Shift has been used: a drawing gets time to be seen)
+    // (longer once Shift has been used: a drawing gets time to be seen)
     property bool drawing: false
-    Timer { id: meltLater; interval: win.drawing ? 15000 : 10000; onTriggered: win.meltNow() }
+    Timer {
+        id: meltLater
+        interval: (win.drawing ? SeasonState.drawStay : SeasonState.meltAfter) * 1000
+        onTriggered: win.meltNow()
+    }
     // A plain wipe's leftovers melt quickly; a drawing fades away slowly
-    // (~12 s) — move the mouse or hold Shift meanwhile and it comes back.
+    // (drawFade) — move the mouse or hold Shift meanwhile and it comes back.
     function meltNow() {
         if (!melt.running && snowy) {
             unmelt.stop();
-            melt.duration = drawing ? 12000 : 1600;
+            melt.duration = drawing ? SeasonState.drawFade * 1000 : 1600;
             melt.easing.type = drawing ? Easing.InOutSine : Easing.InOutQuad;
             melt.start();
         }
@@ -216,7 +232,7 @@ PanelWindow {
                 if (refill) {
                     // snow settling back into the wiped parts
                     ctx.globalCompositeOperation = "destination-out";
-                    ctx.fillStyle = "rgba(0,0,0,0.035)";
+                    ctx.fillStyle = "rgba(0,0,0," + win.refillA.toFixed(4) + ")";
                     ctx.fillRect(0, 0, width, height);
                     ctx.globalCompositeOperation = "source-over";
                     refill = false;
@@ -273,6 +289,43 @@ PanelWindow {
             property var src: pictureSrc
             property var wipe: wipeSrc
             property color bankColor: Theme.light ? "#ffffff" : "#f4f8ff"
+        }
+    }
+
+    // ── the brush, shown: Shift held over the snow, or just resized ─────────
+    readonly property bool ringOn: snowy && !!hmon && (SeasonState.lifted || ringHold.running)
+    onRingOnChanged: SeasonState.cursorUsers += ringOn ? 1 : -1
+    Timer { id: ringHold; interval: 1400 }
+    Connections {
+        target: SeasonState
+        function onBrushPinged() { if (win.snowy) ringHold.restart(); }
+    }
+    Rectangle {
+        id: ring
+        // the cleared part of a stamp: ~0.8 of the brush radius (mark())
+        property real r: win.brush * 0.8
+        Behavior on r { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        x: (win.hmon ? SeasonState.cursor.x - win.hmon.x : -9999) - r
+        y: (win.hmon ? SeasonState.cursor.y - win.hmon.y : -9999) - r
+        width: 2 * r
+        height: 2 * r
+        radius: r
+        color: Theme.alpha(Theme.accent, 0.08)
+        border.width: 2
+        border.color: Theme.alpha(Theme.accent, 0.85)
+        opacity: win.ringOn ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 180 } }
+        Text {
+            anchors.centerIn: parent
+            visible: ringHold.running
+            text: win.brush + " px"
+            color: Theme.text
+            style: Text.Outline
+            styleColor: Theme.alpha(Theme.crust, 0.7)
+            font.family: Theme.font
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
         }
     }
 }

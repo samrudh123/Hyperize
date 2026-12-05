@@ -223,7 +223,6 @@ SettingsPage {
             title: "How much snow"
             subtitle: "Snowfall density"
             keywords: "season winter snow density heavy light amount"
-            last: true
             Segmented {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 240
@@ -232,6 +231,78 @@ SettingsPage {
                 readonly property var values: [0.5, 1, 1.7]
                 currentIndex: SeasonState.density < 0.75 ? 0 : SeasonState.density > 1.3 ? 2 : 1
                 onSelected: i => SeasonState.set("density", values[i])
+            }
+        }
+        SettingsRow {
+            icon: "\u{f00e3}"
+            title: "Wipe brush " + SeasonState.brushPx + " px"
+            subtitle: "How wide the pointer clears the idle snow  ·  over the snow: hold Shift and scroll up / down to resize it (a ring shows it)  ·  default " + SeasonState.brushDefault + " px"
+            keywords: "season winter snow brush size cursor pointer wipe clear shift scroll"
+            last: true
+            Stepper {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 130
+                value: SeasonState.brushPx
+                min: SeasonState.brushMin
+                max: SeasonState.brushMax
+                stepSize: 10
+                onEdited: v => SeasonState.setBrush(v)
+            }
+        }
+    }
+
+    // ── winter timers (SeasonState.timerDefaults) ────────────────────────────
+    SettingsCard {
+        title: "Winter timers"
+        icon: "\u{f051b}"
+        Repeater {
+            model: [
+                { k: "idleAfter", min: 15, max: 900, step: 15, icon: "\u{f04b2}", t: "Snow-in starts after",
+                  s: "No input for this long and frost creeps in from the edges (never while a video plays)" },
+                { k: "fillSecs", min: 30, max: 900, step: 10, icon: "\u{f0598}", t: "Screen fills with snow in",
+                  s: "From the start of the snow-in to a screen full of snow" },
+                { k: "meltAfter", min: 2, max: 120, step: 1, icon: "\u{f058c}", t: "Wiped snow melts after",
+                  s: "Back at the desk: what you didn't wipe melts this long after your last move (or once most of it is wiped)" },
+                { k: "drawStay", min: 3, max: 600, step: 5, icon: "\u{f0f49}", t: "A drawing stays for",
+                  s: "Once Shift was used on the snow, it waits this long after your last move before melting" },
+                { k: "drawFade", min: 1, max: 120, step: 1, icon: "\u{f051f}", t: "A drawing melts over",
+                  s: "How slowly it fades away; move the mouse or hold Shift meanwhile and it comes back" },
+                { k: "refillSecs", min: 5, max: 300, step: 5, icon: "\u{f0f36}", t: "Strokes snow over in",
+                  s: "While Shift is held (or when you go idle again), fresh snow fills the wiped strokes in" },
+                { k: "settleSecs", min: 20, max: 900, step: 20, icon: "\u{f13ab}", t: "Snow on windows builds up in",
+                  s: "Time to a full layer on a window; the bottom bar takes ¾ of it, bar panels ¼" }
+            ]
+            delegate: SettingsRow {
+                id: trow
+                required property var modelData
+                readonly property real cur: SeasonState[modelData.k]
+                icon: modelData.icon
+                title: modelData.t + " " + SeasonState.fmtSecs(cur)
+                subtitle: modelData.s + "  ·  default " + SeasonState.fmtSecs(SeasonState.timerDefaults[modelData.k])
+                keywords: "winter timers snow timers season time seconds delay melt shift draw " + modelData.k
+                Stepper {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 130
+                    value: Math.round(trow.cur)
+                    min: trow.modelData.min
+                    max: trow.modelData.max
+                    stepSize: trow.modelData.step
+                    onEdited: v => SeasonState.set(trow.modelData.k, v)
+                }
+            }
+        }
+        SettingsRow {
+            icon: "\u{f099b}"
+            title: "Default timers"
+            subtitle: SeasonState.timersCustom ? "Put every winter timer back to its default" : "All timers are at their defaults"
+            keywords: "winter timers snow timers season reset default"
+            last: true
+            IconBtn {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Reset"
+                icon: "\u{f099b}"
+                enabled: SeasonState.timersCustom
+                onClicked: SeasonState.resetTimers()
             }
         }
     }

@@ -16,7 +16,15 @@
 // Settings › Appearance › Season writes theme/season-fx.json:
 //   snow caps idle frost lights cursor wallpaper   true/false
 //   density   0.5 light · 1 normal · 1.7 heavy
-//   idleAfter seconds before the idle cover starts (45)
+//   timers (Settings › Appearance › Winter timers), seconds:
+//     idleAfter   no input → the idle cover starts (45)
+//     fillSecs    idle → the screen is full of snow (170)
+//     meltAfter   a plain wipe's leftovers melt after the last move (10)
+//     drawStay    a drawing (Shift used) waits after the last move (15)
+//     drawFade    … then fades away over (12)
+//     refillSecs  wiped strokes snow over (Shift held, a new idle spell) (22)
+//     settleSecs  a window's snow cap is fully grown (200; the bottom bar
+//                 takes ¾ of it, bar panels ¼, the Settings card 0.3)
 // Low battery (battery-saver.py's flag) stops the snowfall; the rest stays.
 pragma Singleton
 
@@ -55,7 +63,34 @@ Singleton {
         const d = Number(opt("density", 1));
         return isNaN(d) ? 1 : Math.max(0.3, Math.min(2.5, d));
     }
-    readonly property int idleAfter: Math.max(15, Number(opt("idleAfter", 45)) || 45)
+    // the timers (seconds), clamped; the defaults live in `timerDefaults`
+    readonly property var timerDefaults: ({ idleAfter: 45, fillSecs: 170, meltAfter: 10, drawStay: 15,
+                                            drawFade: 12, refillSecs: 22, settleSecs: 200 })
+    function secs(k, lo, hi) {
+        const d = timerDefaults[k];
+        const v = Number(opt(k, d));
+        return isNaN(v) || v <= 0 ? d : Math.max(lo, Math.min(hi, v));
+    }
+    readonly property int idleAfter: secs("idleAfter", 15, 900)
+    readonly property real fillSecs: secs("fillSecs", 30, 900)
+    readonly property real meltAfter: secs("meltAfter", 2, 120)
+    readonly property real drawStay: secs("drawStay", 3, 600)
+    readonly property real drawFade: secs("drawFade", 1, 120)
+    readonly property real refillSecs: secs("refillSecs", 5, 300)
+    readonly property real settleSecs: secs("settleSecs", 20, 900)
+    readonly property bool timersCustom: Object.keys(timerDefaults).some(k => fx[k] !== undefined && fx[k] !== null)
+    function resetTimers() {
+        const o = Object.assign({}, fx);
+        for (const k in timerDefaults) delete o[k];
+        fxFile.setText(JSON.stringify(o, null, 1) + "\n");
+    }
+    // "45 s", "2 min 50 s"
+    function fmtSecs(v) {
+        v = Math.round(v);
+        if (v < 60) return v + " s";
+        const m = Math.floor(v / 60), r = v % 60;
+        return m + " min" + (r ? " " + r + " s" : "");
+    }
 
     // the theme the season replaced (set-theme.sh), for "Back to …"
     readonly property string prevTheme: {
@@ -192,6 +227,80 @@ Singleton {
     // (a key-up that never arrives: let go after a few minutes)
     Timer { id: liftTimeout; interval: 300000; onTriggered: root.lifted = false }
 
+    // ── the wipe brush (WinterCover): Shift + scroll over the snow resizes it
+    // Shift = pen up (nothing wipes while it's held), so resizing leaves no
+    // marks; WinterCover shows the brush as a ring at the pointer meanwhile.
+    // The binds exist only while there's snow on screen and are CONSUMING
+    // (the app under the snow doesn't get the Shift+scroll), added and removed
+    // at run time — never in hyprland.lua/.conf, so Shift+scroll is the app's
+    // again (horizontal scroll, yazi's sideways preview) once the snow's gone.
+    // Hyprland's "mouse_down" fires on wheel UP (see hyprland.conf).
+    readonly property int brushDefault: 95
+    readonly property int brushMin: 30
+    readonly property int brushMax: 300
+    function clampBrush(v) { return Math.max(brushMin, Math.min(brushMax, Math.round(v))); }
+    // live value (wheel notches come faster than the file round-trip);
+    // season-fx.json "brush" is written once the scrolling stops
+    property int brushPx: brushDefault
+    function brushFromFx() {
+        const v = Number(opt("brush", brushDefault));
+        return isNaN(v) || v <= 0 ? brushDefault : clampBrush(v);
+    }
+    onFxChanged: if (!brushSave.running) brushPx = brushFromFx()
+    signal brushPinged()                      // a size change: show the ring
+    function setBrush(v) {
+        brushPx = clampBrush(v);
+        brushSave.restart();
+        brushPinged();
+    }
+    function stepBrush(d) { setBrush(brushPx * (d > 0 ? 1.15 : 1 / 1.15)); }
+    Timer { id: brushSave; interval: 500; onTriggered: root.set("brush", root.brushPx) }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "snowbrushup"
+        description: "Winter: bigger snow-wiping brush (Shift+scroll up over the snow)"
+        onPressed: root.stepBrush(1)
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "snowbrushdown"
+        description: "Winter: smaller snow-wiping brush (Shift+scroll down over the snow)"
+        onPressed: root.stepBrush(-1)
+    }
+    readonly property bool brushKeys: idleOn && coverUpMons.length > 0
+    property bool brushBound: false
+    onBrushKeysChanged: applyBrushBinds(false)
+    Connections {
+        target: Theme
+        function onHyprModeKnownChanged() { root.applyBrushBinds(true); }
+    }
+    // `force`: at start-up a crashed qs may have left them bound — unbind
+    // regardless (unbinding a missing bind is harmless)
+    readonly property string brushUnbindLua: 'hl.unbind("SHIFT + mouse_down") hl.unbind("SHIFT + mouse_up")'
+    readonly property string brushUnbindConf: "keyword unbind SHIFT,mouse_down ; keyword unbind SHIFT,mouse_up"
+    function applyBrushBinds(force) {
+        if (!Theme.hyprModeKnown) return;
+        const on = brushKeys;
+        if (on === brushBound && !force) return;
+        brushBound = on;
+        if (Theme.hyprLua) {
+            Quickshell.execDetached(["hyprctl", "eval", on
+                ? 'hl.bind("SHIFT + mouse_down", hl.dsp.global("quickshell:snowbrushup"), { description = "winter: bigger snow brush" }) '
+                  + 'hl.bind("SHIFT + mouse_up", hl.dsp.global("quickshell:snowbrushdown"), { description = "winter: smaller snow brush" })'
+                : brushUnbindLua]);
+        } else {
+            Quickshell.execDetached(["hyprctl", "--batch", on
+                ? "keyword bind SHIFT,mouse_down,global,quickshell:snowbrushup ; keyword bind SHIFT,mouse_up,global,quickshell:snowbrushdown"
+                : brushUnbindConf]);
+        }
+    }
+    Component.onCompleted: {
+        brushPx = brushFromFx();
+        applyBrushBinds(true);
+    }
+    Component.onDestruction: if (brushBound) Quickshell.execDetached(Theme.hyprLua
+        ? ["hyprctl", "eval", brushUnbindLua] : ["hyprctl", "--batch", brushUnbindConf])
+
     // ── the pointer (Hyprland j/cursorpos), polled while someone wants it ──
     // `cursorUsers` counts the wanters (the snowfall parting, a cover being
     // wiped); global layout px.
@@ -229,7 +338,7 @@ Singleton {
     readonly property int borderPx: 2
     readonly property int roundingPx: 18
     readonly property int winMax: 10          // px of snow on a window, fully grown
-    readonly property real winGrow: 200000    // ms to grow it
+    readonly property real winGrow: settleSecs * 1000     // ms to grow it
     // what the overlays draw: [{ key, mon, x, y, segs: [[x0, x1, taperL, taperR]], t0 }]
     // y = the ledge (window's top border); monitor-local px
     property var capList: []
@@ -406,7 +515,7 @@ Singleton {
     // ── bar trims (WinterTrim.qml): the bottom bar's islands are ledges
     // snow settles on; the top bar's islands carry fairy lights ──────────
     readonly property int ledgeMax: 7
-    readonly property real ledgeGrow: 150000
+    readonly property real ledgeGrow: settleSecs * 750
     property var ledgeItems: []
     property var ledgeList: []                // [{ key, mon, x, y, w, t0, r }] snow (y = top edge)
     // for the overlay's Repeater: the keys change only when an island comes
@@ -429,7 +538,11 @@ Singleton {
         const l = ledgeList.find(x => x.key === it.ledgeKey);
         if (l) drop(l.mon, l.x, l.y, l.w, depthOf(l.t0, ledgeMax, ledgeGrow, Date.now()));
         ledgeItems = ledgeItems.filter(x => x !== it);
-        measureLedges();
+        // later, not now: this runs from WinterTrim's onDestruction, and
+        // re-setting ledgeKeys (a WinterOverlay Repeater's model) while the
+        // overlay is being torn down too crashed qs on exit (2026-12-05,
+        // QQuickRepeater::clear → destroyObjectLater)
+        Qt.callLater(measureLedges);
     }
     // islands move as their neighbours grow (player titles …): re-measured
     // every second (mapToItem isn't a binding)
@@ -476,5 +589,5 @@ Singleton {
 
     // ── bar popups (PanelPopup) ───────────────────────────────────────────
     readonly property int popMax: 11
-    readonly property real popGrow: 50000
+    readonly property real popGrow: settleSecs * 250
 }
