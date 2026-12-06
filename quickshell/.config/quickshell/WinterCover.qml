@@ -1,6 +1,6 @@
 // Winter theme: left alone, the screen snows in (one per screen, shell.qml).
 // After SeasonState.idleAfter s with no input (and nothing inhibiting idle —
-// a playing video never gets snowed in) frost creeps in from the edges and a
+// a playing video never gets snowed in; the bar's keep-awake doesn't count) frost creeps in from the edges and a
 // drift rises from the bottom until snow fills the screen (fillSecs, ~3 min).
 // Back at the desk, moving the pointer wipes it away like a frosted window;
 // once most of it is wiped (or SeasonState.meltAfter s after the last move)

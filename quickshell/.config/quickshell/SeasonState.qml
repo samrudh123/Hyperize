@@ -173,7 +173,9 @@ Singleton {
         function melt(): void { root.previewIdle = false; root.meltAll(); }
         function state(): string {
             return JSON.stringify({ winter: root.winter, idle: root.idle, lifted: root.lifted,
-                                    saver: root.saver, caps: root.capList.length, ledges: root.ledgeList.length });
+                                    saver: root.saver, caps: root.capList.length, ledges: root.ledgeList.length,
+                                    keepAwake: BarState.keepAwake, appsInhibit: root.appsInhibit,
+                                    sysIdle: root.sysIdle });
         }
     }
     signal meltAll()
@@ -182,16 +184,37 @@ Singleton {
         enabled: root.idleOn
         timeout: root.idleAfter
         respectInhibitors: true
-        onIsIdleChanged: {
-            if (isIdle) {
-                idleGrace.stop();
-                root.idleStart = Date.now();
-                const was = root.idle;
-                root.idleRaw = true;
-                if (!was) root.idleBegan(false);
-            } else {
-                idleGrace.restart();
-            }
+    }
+    // Keep-awake (the bottom bar's coffee pill, BarState.keepAwake) is an
+    // idle inhibitor of the shell's own: it's about dimming / locking /
+    // sleeping, so the snow ignores it (user, 2026-12-06). While it's on, the
+    // monitor that doesn't respect inhibitors counts instead, and the other
+    // apps' inhibitors (a playing video) are read off j/clients
+    // (inhibitingIdle on a window in view) — those still keep the snow away.
+    IdleMonitor {
+        id: idleMonAll
+        enabled: root.idleOn && BarState.keepAwake
+        timeout: root.idleAfter
+        respectInhibitors: false
+    }
+    readonly property bool appsInhibit: {
+        const active = {};
+        for (const m of Hyprland.monitors.values)
+            if (m.activeWorkspace) active[m.activeWorkspace.id] = true;
+        return lastClients.some(c => c.inhibitingIdle && c.mapped && !c.hidden
+                                     && c.workspace && active[c.workspace.id]);
+    }
+    readonly property bool sysIdle: BarState.keepAwake ? idleMonAll.isIdle && !appsInhibit
+                                                       : idleMon.isIdle
+    onSysIdleChanged: {
+        if (sysIdle) {
+            idleGrace.stop();
+            root.idleStart = Date.now();
+            const was = root.idle;
+            root.idleRaw = true;
+            if (!was) root.idleBegan(false);
+        } else {
+            idleGrace.restart();
         }
     }
 
@@ -359,7 +382,9 @@ Singleton {
     property var lastActive: ({})             // monitor → workspace id at the last poll
 
     Timer {
-        interval: 700; repeat: true; running: root.capsOn
+        interval: 700; repeat: true
+        // (also for keep-awake's appsInhibit)
+        running: root.capsOn || (root.idleOn && BarState.keepAwake)
         triggeredOnStart: true
         onTriggered: root.pollClients()
     }
@@ -411,6 +436,7 @@ Singleton {
     property var lastClients: []
     function onClients(list) {
         lastClients = list;
+        if (!capsOn) return;                  // polled for appsInhibit only
         const mons = {};
         const active = {};
         for (const m of Hyprland.monitors.values) {
