@@ -129,7 +129,7 @@ RULES = [
      "Click a window to capture it; the picture is copied, then you choose whether to save it."),
 
     # ─── laptop keys ─────────────────────────────────────────────────────────
-    ("exec", r"wpctl set-volume .*5%\+", "Volume up", "Raise the speaker volume by 5% (up to 140%)."),
+    ("exec", r"wpctl set-volume .*5%\+", "Volume up", "Raise the speaker volume by 5% (up to 100%)."),
     ("exec", r"wpctl set-volume .*5%-", "Volume down", "Lower the speaker volume by 5%."),
     ("exec", r"wpctl set-mute @DEFAULT_AUDIO_SINK@", "Mute / unmute sound", "Turn the speakers off or back on."),
     ("exec", r"wpctl set-mute @DEFAULT_AUDIO_SOURCE@", "Mute / unmute microphone",

@@ -480,7 +480,7 @@ swipe("down", mainMod .. " SHIFT", "~/.config/hypr/opacity.sh down")
 
 -- ─── Laptop hardware keys ──────────────────────────────────────────────────
 local lr = function() return { locked = true, repeating = true } end
-bind("", "XF86AudioRaiseVolume",  exec("wpctl set-volume -l 1.4 @DEFAULT_AUDIO_SINK@ 5%+"), "Volume up",   lr())
+bind("", "XF86AudioRaiseVolume",  exec("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), "Volume up",   lr())
 bind("", "XF86AudioLowerVolume",  exec("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),        "Volume down", lr())
 bind("", "XF86AudioMute",         exec("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),       "Mute",        { locked = true })
 bind("", "XF86AudioMicMute",      exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),     "Mic mute",    { locked = true })
