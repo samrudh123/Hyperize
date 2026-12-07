@@ -43,7 +43,12 @@ PanelWindow {
     WlrLayershell.namespace: "qs-snow-cover"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     color: "transparent"
-    mask: Region {}
+    // click-through, except while Shift is held over the snow: then the
+    // pointer is ours, so a touchpad / wheel scroll resizes the brush
+    readonly property bool grabWheel: snowy && SeasonState.lifted
+    property Region noInput: Region {}
+    property Region allInput: Region { item: wheelArea }
+    mask: grabWheel ? allInput : noInput
     visible: SeasonState.idleOn && snowy
 
     function reset() {
@@ -289,6 +294,27 @@ PanelWindow {
             property var src: pictureSrc
             property var wipe: wipeSrc
             property color bankColor: Theme.light ? "#ffffff" : "#f4f8ff"
+        }
+    }
+
+    // ── Shift + scroll (touchpad or wheel) over the snow: brush size ────────
+    // up = bigger, whichever way the touchpad's natural scrolling is set
+    Item {
+        id: wheelArea
+        anchors.fill: parent
+        property real acc: 0
+        WheelHandler {
+            enabled: win.grabWheel
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: ev => {
+                const dy = ev.inverted ? -ev.angleDelta.y : ev.angleDelta.y;
+                wheelArea.acc += dy;
+                while (Math.abs(wheelArea.acc) >= 120) {
+                    const d = wheelArea.acc > 0 ? 1 : -1;
+                    wheelArea.acc -= d * 120;
+                    SeasonState.stepBrush(d, ev.device && ev.device.type === PointerDevice.TouchPad ? "touchpad" : "wheel");
+                }
+            }
         }
     }
 

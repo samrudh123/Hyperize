@@ -179,9 +179,14 @@ Singleton {
         }
     }
     signal meltAll()
+    // A running IdleMonitor whose timeout changes never fires again
+    // (Quickshell 0.3.2, tested 2026-12-06: the snow-in was gone after any
+    // edit of "Snow-in starts after"): switch them off and on around a change.
+    property bool idleRearm: false
+    onIdleAfterChanged: { idleRearm = true; Qt.callLater(() => root.idleRearm = false); }
     IdleMonitor {
         id: idleMon
-        enabled: root.idleOn
+        enabled: root.idleOn && !root.idleRearm
         timeout: root.idleAfter
         respectInhibitors: true
     }
@@ -193,7 +198,7 @@ Singleton {
     // (inhibitingIdle on a window in view) — those still keep the snow away.
     IdleMonitor {
         id: idleMonAll
-        enabled: root.idleOn && BarState.keepAwake
+        enabled: root.idleOn && BarState.keepAwake && !root.idleRearm
         timeout: root.idleAfter
         respectInhibitors: false
     }
@@ -258,6 +263,16 @@ Singleton {
     // at run time — never in hyprland.lua/.conf, so Shift+scroll is the app's
     // again (horizontal scroll, yazi's sideways preview) once the snow's gone.
     // Hyprland's "mouse_down" fires on wheel UP (see hyprland.conf).
+    // Those binds only ever see a MOUSE WHEEL (Hyprland matches mouse_up/down
+    // to wheel-source axis events): a touchpad's two-finger scroll is caught
+    // by WinterCover itself, which takes the pointer while Shift is held over
+    // the snow (`grabWheel`); `nudgeCursor` makes Hyprland notice at once.
+    function nudgeCursor() {
+        Quickshell.execDetached(["sh", "-c", Theme.hyprLua
+            ? 'p=$(hyprctl cursorpos) && hyprctl dispatch "hl.dsp.cursor.move({ x = ${p%,*}, y = ${p#*, } })"'
+            : 'p=$(hyprctl cursorpos) && hyprctl dispatch movecursor ${p%,*} ${p#*, }']);
+    }
+    onLiftedChanged: if (lifted && coverUpMons.length > 0) Qt.callLater(nudgeCursor)
     readonly property int brushDefault: 95
     readonly property int brushMin: 30
     readonly property int brushMax: 300
@@ -276,19 +291,22 @@ Singleton {
         brushSave.restart();
         brushPinged();
     }
-    function stepBrush(d) { setBrush(brushPx * (d > 0 ? 1.15 : 1 / 1.15)); }
+    function stepBrush(d, how) {
+        setBrush(brushPx * (d > 0 ? 1.15 : 1 / 1.15));
+        console.info("winter: brush", brushPx, "px via", how || "?");
+    }
     Timer { id: brushSave; interval: 500; onTriggered: root.set("brush", root.brushPx) }
     GlobalShortcut {
         appid: "quickshell"
         name: "snowbrushup"
         description: "Winter: bigger snow-wiping brush (Shift+scroll up over the snow)"
-        onPressed: root.stepBrush(1)
+        onPressed: root.stepBrush(1, "wheel bind")
     }
     GlobalShortcut {
         appid: "quickshell"
         name: "snowbrushdown"
         description: "Winter: smaller snow-wiping brush (Shift+scroll down over the snow)"
-        onPressed: root.stepBrush(-1)
+        onPressed: root.stepBrush(-1, "wheel bind")
     }
     readonly property bool brushKeys: idleOn && coverUpMons.length > 0
     property bool brushBound: false

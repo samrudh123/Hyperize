@@ -1,5 +1,6 @@
 {
  "drawStay": 15,
  "refillSecs": 32,
- "idleAfter": 75
+ "idleAfter": 75,
+ "brush": 300
 }
