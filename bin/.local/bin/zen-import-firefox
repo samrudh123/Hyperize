@@ -91,9 +91,13 @@ user_pref("zen.urlbar.replace-newtab", false);
 // URL bar at every start (tiles.uc.js also lands on the most recent workspace).
 user_pref("zen.workspaces.continue-where-left-off", true);
 user_pref("zen.urlbar.open-on-startup", false);
-// Closing the last tab closes the window (Zen ships this off and leaves an
-// empty window behind).
-user_pref("browser.tabs.closeWindowWithLastTab", true);
+// Closing the last tab leaves the window on Zen's empty new tab (Zen's own
+// default; firefox.js ships it off too) instead of closing the window.
+user_pref("browser.tabs.closeWindowWithLastTab", false);
+// No window sync: each window (SUPER+B again = another window) has its own
+// tabs, like Firefox. With sync on, every window mirrors the same tabs, so
+// closing a tab in one window closed it in all of them.
+user_pref("zen.window-sync.enabled", false);
 // The rice's own extensions (mpris-position, …) unsigned, straight from
 // their source folders — no AMO round trip for each new version. Zen honours
 // this (built without MOZ_REQUIRE_SIGNING; release Firefox ignores it). Any

@@ -63,11 +63,12 @@ file (and in `hypr/CHEATSHEET.md`). Loaded straight from this folder by
   picks the next tab in `gBrowser._findTabToBlurTo()` before TabClose even
   fires (Zen's pick = most recently used tab anywhere), so the script wraps
   that method for tabs inside a split. Lone tabs keep Zen's pick.
-- Closing the very last tab: `gBrowser.removeTab` is wrapped so the window
-  closes at once, without removing the tab first (that made Zen show its empty
-  "new tab" while the window went). For a fresh next start the script sets
-  `browser.startup.page = 1` + `rice.tiles.fresh-start`, and the next window
-  clears both (back to Zen's restore). Normal quits still restore.
+- Closing the very last tab is left to Zen: `browser.tabs.closeWindowWithLastTab`
+  is false (user.js), so the window stays on Zen's empty new tab. Zen's window
+  sync is off too (`zen.window-sync.enabled` false), so each window has its own
+  tabs. With sync on, closing a tab in one window closed it in every window.
+  (The script used to close the window itself on the last tab, with a one-shot
+  `rice.tiles.fresh-start`; `freshStartDone()` still clears a leftover one.)
 - Tile animations copy Hyprland's: the `animations {}` block of
   `~/.config/hypr/hyprland.conf` is parsed at window start (beziers, speeds ×100 ms,
   `popin N%`, `enabled`). A MutationObserver on `#tabbrowser-tabpanels` sees every

@@ -881,31 +881,15 @@
   // Alt+Shift+N that is the workspace it came from. Firefox asks
   // gBrowser._findTabToBlurTo() before it even fires TabClose, so answer there.
   // A lone tab closing is left to Zen.
-  // Closing the very last tab closes the window straight away — no detour
-  // through Zen's empty "new tab" first (it used to flash one up while the
-  // window went) — and the next start is a fresh browser, not that tab
-  // restored: browser.startup.page is set to the home page for that one start
-  // and put back (rice.tiles.fresh-start) once the next window is up.
-  function isLastTab(tab) {
-    return !gBrowser.tabs.some((t) => t !== tab && !t.closing && !t.hasAttribute("zen-empty-tab") &&
-      !t.hasAttribute("zen-glance-tab"));
-  }
+  // Closing the very last tab is left to Zen too: with
+  // browser.tabs.closeWindowWithLastTab false (user.js) the window stays,
+  // on Zen's empty new tab. (This used to close the window itself; with Zen's
+  // window sync that took the other windows' shared tab with it.)
   function hookLastClose() {
     const orig = gBrowser.removeTab;
     if (typeof orig !== "function" || orig.riceTiles) return;
     const wrapped = function (aTab, aParams = {}) {
       try {
-        if (aTab && !aParams.skipSessionStore && started && !aTab.hasAttribute("zen-empty-tab") &&
-            isLastTab(aTab) && !window.closed) {
-          let browsers = 0;
-          for (const w of Services.wm.getEnumerator("navigator:browser")) if (!w.closed) browsers++;
-          if (browsers <= 1 && !PrivateBrowsingUtils.isWindowPrivate(window)) {
-            Services.prefs.setIntPref("browser.startup.page", 1);
-            Services.prefs.setBoolPref("rice.tiles.fresh-start", true);
-          }
-          window.close();
-          return;
-        }
         // a tile you close (Ctrl+W, the tab's ×, middle click — the calls that
         // ask for animation) leaves with Hyprland's windowsOut: a still of it
         // shrinks and fades where it was while the others slide into the gap
@@ -925,6 +909,7 @@
     wrapped.riceTiles = true;
     gBrowser.removeTab = wrapped;
   }
+  // clears a one-shot "start fresh" left by the old last-tab close (above)
   function freshStartDone() {
     if (!Services.prefs.getBoolPref("rice.tiles.fresh-start", false)) return;
     Services.prefs.clearUserPref("rice.tiles.fresh-start");
