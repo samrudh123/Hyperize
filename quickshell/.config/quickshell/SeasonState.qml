@@ -175,7 +175,7 @@ Singleton {
             return JSON.stringify({ winter: root.winter, idle: root.idle, lifted: root.lifted,
                                     saver: root.saver, caps: root.capList.length, ledges: root.ledgeList.length,
                                     keepAwake: BarState.keepAwake, appsInhibit: root.appsInhibit,
-                                    sysIdle: root.sysIdle });
+                                    sysIdle: root.sysIdle, dbusInhibit: root.dbusInhibitWho });
         }
     }
     signal meltAll()
@@ -184,9 +184,41 @@ Singleton {
     // edit of "Snow-in starts after"): switch them off and on around a change.
     property bool idleRearm: false
     onIdleAfterChanged: { idleRearm = true; Qt.callLater(() => root.idleRearm = false); }
+    // A playing video in Zen/Firefox (or mpv, Chromium…) holds the screen
+    // awake over D-Bus (portal → org.freedesktop.ScreenSaver, i.e. hypridle),
+    // which Hyprland's idle protocol never sees: the IdleMonitors below went
+    // idle mid-video (user, 2026-12-07: snow crept in over fullscreen
+    // YouTube). idle-inhibits.py watches those inhibits; while one is held the
+    // monitors are OFF (that clears isIdle — tested), and switching them back
+    // on starts a fresh idleAfter count, so the snow doesn't arrive the moment
+    // a video ends. Keep-awake is a Wayland inhibitor, never on D-Bus, so it
+    // isn't counted. Audio alone asks the portal for "suspend", not "idle",
+    // and never reaches ScreenSaver.
+    property bool dbusInhibit: false
+    property var dbusInhibitWho: []
+    Process {
+        id: inhibitWatch
+        command: [Theme.home + "/.config/hypr/idle-inhibits.py"]
+        running: root.idleOn
+        stdout: SplitParser {
+            onRead: line => {
+                let o;
+                try { o = JSON.parse(line); } catch (e) { return; }
+                root.dbusInhibitWho = o.who || [];
+                root.dbusInhibit = (o.n || 0) > 0;
+            }
+        }
+        // it ends when hypridle restarts (or on a hiccup): start it again
+        onRunningChanged: if (!running) {
+            root.dbusInhibit = false;
+            if (root.idleOn) inhibitRestart.restart();
+        }
+    }
+    Timer { id: inhibitRestart; interval: 3000; onTriggered: if (root.idleOn) inhibitWatch.running = true }
+    onDbusInhibitChanged: console.log("winter: D-Bus idle inhibit", dbusInhibit, JSON.stringify(dbusInhibitWho))
     IdleMonitor {
         id: idleMon
-        enabled: root.idleOn && !root.idleRearm
+        enabled: root.idleOn && !root.idleRearm && !root.dbusInhibit
         timeout: root.idleAfter
         respectInhibitors: true
     }
@@ -198,7 +230,7 @@ Singleton {
     // (inhibitingIdle on a window in view) — those still keep the snow away.
     IdleMonitor {
         id: idleMonAll
-        enabled: root.idleOn && BarState.keepAwake && !root.idleRearm
+        enabled: root.idleOn && BarState.keepAwake && !root.idleRearm && !root.dbusInhibit
         timeout: root.idleAfter
         respectInhibitors: false
     }
@@ -212,6 +244,7 @@ Singleton {
     readonly property bool sysIdle: BarState.keepAwake ? idleMonAll.isIdle && !appsInhibit
                                                        : idleMon.isIdle
     onSysIdleChanged: {
+        console.log("winter: sysIdle", sysIdle);
         if (sysIdle) {
             idleGrace.stop();
             root.idleStart = Date.now();
