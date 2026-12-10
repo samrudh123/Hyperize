@@ -31,7 +31,7 @@ python-fonttools qt6-imageformats
 
 # --- shell --------------------------------------------------------------------
 zsh zsh-autosuggestions zsh-syntax-highlighting zoxide starship
-eza bat fd ripgrep fzf tmux git git-lfs curl unzip zip openssh stow xdg-utils xdg-user-dirs
+eza bat fd ripgrep fzf tmux git git-lfs curl unzip zip openssh stow xdg-utils xdg-user-dirs ncdu
 
 # --- fonts (build/fonts.sh is only needed on Ubuntu) --------------------------
 ttf-jetbrains-mono-nerd ttf-firacode-nerd ttf-hack-nerd ttf-cascadia-code-nerd
