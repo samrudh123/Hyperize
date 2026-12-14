@@ -65,8 +65,10 @@ def open_tasks():
     out = set()
     for l in lines:
         m = re.match(r"^\s*[-*] \[ \]\s+(.*?)\s*(?:<!--.*-->)?\s*$", l)
-        if m and m.group(1):
-            out.add(m.group(1))
+        # several lines ("a<br>b"): its first line, as FocusPill.qml lists it
+        first = re.split(r"\s*<br\s*/?>", m.group(1), flags=re.I)[0].strip() if m else ""
+        if first:
+            out.add(first)
     return out
 
 

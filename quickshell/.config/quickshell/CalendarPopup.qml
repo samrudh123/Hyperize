@@ -61,7 +61,9 @@ PanelPopup {
             if (!due) continue;
             const prio = m[2].match(/prio ([1-3])/);
             const day = new Date(+due[1], +due[2] - 1, +due[3]);
-            out.push({ day: day, key: day.toDateString(), time: due[4] || "", text: m[1],
+            const lines = m[1].split(/\s*<br\s*\/?>/i);       // several lines: the first + …
+            out.push({ day: day, key: day.toDateString(), time: due[4] || "",
+                       text: lines[0] + (lines.length > 1 ? " …" : ""),
                        prio: prio ? +prio[1] : 0, every: /every /.test(m[2]) });
         }
         return out.sort((a, b) => a.day - b.day || (a.time || "99").localeCompare(b.time || "99"));

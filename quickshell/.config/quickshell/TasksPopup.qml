@@ -185,6 +185,10 @@ PanelPopup {
     }
 
     function prioColor(p) { return [Theme.overlay1, Theme.yellow, Theme.peach, Theme.red][p] || Theme.overlay1; }
+    // a task / log text inside StyledText (History): escaped, its line breaks kept
+    function styled(s) {
+        return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+    }
     function levelColor(t) { return t.level === "overdue" ? Theme.red : t.level === "soon" ? Theme.yellow : Theme.subtext0; }
 
     function stage(k) { return Math.max(0, Math.min(1, (pop.intro - k * 0.12) / (1 - k * 0.12))); }
@@ -269,10 +273,10 @@ PanelPopup {
             spacing: 8
             opacity: pop.stage(1)
             visible: pop.tab !== 3
-            SettingsField {
+            SettingsArea {
                 id: addField
                 width: parent.width - addBtn.width - 8
-                height: 36
+                minHeight: 36
                 placeholder: pop.tab === 2 ? "Log an update…  e.g. finished the report draft"
                                            : "New task  ·  !! priority  ·  @fri 5pm deadline  ·  @every mon"
                 onAccepted: addBtn.clicked(Qt.LeftButton)
@@ -283,7 +287,7 @@ PanelPopup {
                 size: 36
                 icon: pop.tab === 2 ? "\u{f14e9}" : "\u{f0415}"
                 active: addField.text.trim() !== ""
-                tip: pop.tab === 2 ? "Log it (Enter)" : "Add (Enter)"
+                tip: (pop.tab === 2 ? "Log it (Enter)" : "Add (Enter)") + "  ·  Shift+Enter: new line"
                 tipEdge: Edges.Top
                 onClicked: {
                     const t = addField.text.trim();
@@ -403,7 +407,7 @@ PanelPopup {
                             // its stamp's peach: the ✎ ring, the editor's border
                             readonly property color panelTint: Theme.peach
                             width: list.width
-                            height: editingMe ? 50 : Math.max(42, logText.implicitHeight + 20)
+                            height: editingMe ? Math.max(50, logEdit.height + 16) : Math.max(42, logText.implicitHeight + 20)
                             radius: 11
                             color: logHover.hovered || editingMe ? Theme.alpha(Theme.surface1, 0.5) : Theme.alpha(Theme.surface0, 0.55)
                             HoverHandler { id: logHover }   // kept over the buttons too (see TaskCard)
@@ -433,6 +437,7 @@ PanelPopup {
                                 anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: logRow.modelData.text
+                                textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
                                 color: Theme.text
                                 font.family: Theme.font
@@ -475,14 +480,14 @@ PanelPopup {
                                     }
                                 }
                             }
-                            SettingsField {
+                            SettingsArea {
                                 id: logEdit
                                 property bool navTransient: true   // closing it: back to ✎ (PanelPopup.noteKb)
                                 visible: logRow.editingMe
                                 x: 10
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - 20
-                                placeholder: "The update"
+                                placeholder: "The update  (Shift+Enter: new line)"
                                 onAccepted: { pop.editing = ""; if (text.trim()) pop.op(["logedit", String(logRow.modelData.i), text.trim()]); }
                                 onEscaped: pop.editing = ""
                             }
@@ -584,7 +589,7 @@ PanelPopup {
                                             required property var modelData
                                             width: histCol.width
                                             wrapMode: Text.Wrap
-                                            text: "<font color='" + sec.modelData[3] + "'>" + sec.modelData[2] + "</font>  " + modelData
+                                            text: "<font color='" + sec.modelData[3] + "'>" + sec.modelData[2] + "</font>  " + pop.styled(modelData)
                                             textFormat: Text.StyledText
                                             color: Theme.subtext1
                                             font.family: Theme.font
@@ -616,7 +621,7 @@ PanelPopup {
                                     required property var modelData
                                     width: histCol.width
                                     wrapMode: Text.Wrap
-                                    text: "<font color='" + Theme.peach + "'>" + (modelData.stamp || "·") + "</font>  " + modelData.text
+                                    text: "<font color='" + Theme.peach + "'>" + (modelData.stamp || "·") + "</font>  " + pop.styled(modelData.text)
                                     textFormat: Text.StyledText
                                     color: Theme.subtext1
                                     font.family: Theme.font

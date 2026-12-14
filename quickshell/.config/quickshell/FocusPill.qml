@@ -42,12 +42,15 @@ Pill {
     readonly property real remain: idle ? 0 : paused ? st.left : Math.max(0, st.ends - now)
     readonly property real frac: !idle && st.total > 0 ? remain / st.total : -1
 
-    // open tasks, straight from ~/notes/tasks.md ("- [ ] text <!-- … -->")
+    // open tasks, straight from ~/notes/tasks.md ("- [ ] text <!-- … -->");
+    // a task over several lines ("a<br>b", Shift+Enter in Tasks) goes by its
+    // first line — focus.py open_tasks() reads them the same way
     readonly property var tasks: {
         const out = [];
         for (const l of (tasksFile.text() || "").split("\n")) {
             const m = l.match(/^- \[ \] (.*?)\s*(<!--.*-->)?\s*$/);
-            if (m && m[1]) out.push(m[1]);
+            const t = m && m[1] ? m[1].split(/\s*<br\s*\/?>/i)[0].trim() : "";
+            if (t && out.indexOf(t) < 0) out.push(t);
         }
         return out;
     }

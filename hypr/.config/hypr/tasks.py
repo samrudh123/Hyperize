@@ -38,7 +38,8 @@ Plain markdown on purpose, so they stay readable and greppable long after
 this panel is gone, and editing them in an editor is fine: tasks.md is one
 "- [ ] text" line per task (tick with [x]); the trailing <!-- --> comment holds
 the dates and is invisible in any markdown viewer. Lines that are not tasks
-are not kept.
+are not kept. A task or log entry over several lines (Shift+Enter in the
+panel) stays one line in the file, with <br> where each break is.
 
 In a day file, "Done" and "Still open" are regenerated from tasks.md whenever
 today changes, so hand edits there do not survive; "Log" is yours and is only
@@ -118,6 +119,46 @@ DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 DUE_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?")
 GLYPH_OPEN, GLYPH_CLEAR = "\U000f0131", "\U000f0132"  # md-checkbox_blank_outline / _marked
 
+# A task or log entry can run over several lines (Shift+Enter in the panel).
+# In memory the text holds real newlines; in the files each one is a <br>, so
+# every item stays ONE markdown line (all the parsing here is line by line)
+# and a markdown viewer still shows the break.
+BR_RE = re.compile(r"[ \t]*<br\s*/?>[ \t]*", re.I)
+
+
+def from_md(text):
+    """a task / log text as stored -> with real newlines"""
+    return BR_RE.sub("\n", text)
+
+
+def to_md(text):
+    """with newlines -> one line for the files"""
+    return text.replace("\n", "<br>")
+
+
+def tidy(text):
+    """typed text: spaces squeezed on each line, no blank lines at either end,
+    at most one blank line in a row"""
+    lines = [" ".join(l.split()) for l in re.split(r"\r\n|[\n\r\u2028\u2029]", text)]
+    out = []
+    for l in lines:
+        if l or (out and out[-1]):
+            out.append(l)
+    while out and not out[-1]:
+        out.pop()
+    return "\n".join(out)
+
+
+def flat(text):
+    """on one line (tooltips, messages, the CLI list)"""
+    return " \u21b5 ".join(l for l in text.split("\n") if l.strip())
+
+
+def head_line(text):
+    """the first line, with a … if there is more (notification titles)"""
+    first, _, rest = text.partition("\n")
+    return first + (" \u2026" if rest.strip() else "")
+
 
 
 def _rice_subst(css):
@@ -177,7 +218,7 @@ class Task:
         if self.done_at:
             meta.append(f"done {self.done_at}")
         tail = f" <!-- {'; '.join(meta)} -->" if meta else ""
-        return f"- [{'x' if self.done else ' '}] {self.text}{tail}"
+        return f"- [{'x' if self.done else ' '}] {to_md(self.text)}{tail}"
 
     def age_days(self):
         if not self.added:
@@ -411,22 +452,26 @@ def split_spec(text):
         'Report !! @fri 5pm' -> ('Report', '2026-10-23 17:00', '', 2, '')
     prio is None when no ! word was typed. An @word at the end that is meant
     as a date but is not one comes back as the last item (else '')."""
-    prio, kept = None, []
-    for w in text.split():
-        if re.fullmatch(r"!{1,3}", w):
-            prio = len(w)
-        else:
-            kept.append(w)
-    text = " ".join(kept)
+    prio, lines = None, []
+    for line in text.split("\n"):        # several lines: ! anywhere, @when at the very end
+        kept = []
+        for w in line.split():
+            if re.fullmatch(r"!{1,3}", w):
+                prio = len(w)
+            else:
+                kept.append(w)
+        lines.append(" ".join(kept))
+    text = tidy("\n".join(lines))
+    head, nl, last = text.rpartition("\n")
     m = None
-    for m in re.finditer(r"(?:^|\s)@(?=\S)", text):
+    for m in re.finditer(r"(?:^|\s)@(?=\S)", last):
         pass
     if not m:
         return text, "", "", prio, ""
-    spec = text[m.end():]
+    spec = last[m.end():]
     got = parse_spec(spec)
     if got:
-        return text[:m.start()].strip(), got[0], got[1], prio, ""
+        return tidy(head + nl + last[:m.start()]), got[0], got[1], prio, ""
     words = spec.split()
     meant = (len(words) == 1 or words[0].lower() in ("every", "daily", "weekly", "monthly", "weekdays")
              or (len(words) == 2 and parse_time(words[1], bare=True)))
@@ -499,7 +544,7 @@ def due_level(due):
 
 def open_line(t):
     """A "Still open" line in the day file."""
-    return f"- [ ] {t.text}" + (f" · due {due_long(t.due)}" if t.due else "")
+    return f"- [ ] {to_md(t.text)}" + (f" · due {due_long(t.due)}" if t.due else "")
 
 
 # ── storage ─────────────────────────────────────────────────────────────────
@@ -547,7 +592,7 @@ def parse_tasks(text):
             done_at = ""  # unticked by hand
         if every and not due:
             every = ""  # a repeat needs a deadline to repeat from
-        tasks.append(Task(m.group(2), done_at, added, due, every, prio))
+        tasks.append(Task(from_md(m.group(2)), done_at, added, due, every, prio))
     return tasks, stamp
 
 
@@ -596,7 +641,7 @@ def write_day(day, sections):
 
 
 def done_line(t):
-    return f"- [x] {t.text} · {t.done_at[11:16]}"
+    return f"- [x] {to_md(t.text)} · {t.done_at[11:16]}"
 
 
 def sync_day(tasks, day=None):
@@ -647,7 +692,7 @@ def commit(tasks):
 def add_log(text):
     day = today()
     sec = read_day(day)
-    sec["log"].append(f"- {now().strftime('%H:%M')} {text}")
+    sec["log"].append(f"- {now().strftime('%H:%M')} {to_md(text)}")
     tasks, _ = parse_tasks(read_text(TASKS_FILE))
     sec["done"] = [done_line(t) for t in tasks if t.done and t.done_day == day]
     sec["open"] = [open_line(t) for t in tasks if not t.done]
@@ -655,9 +700,9 @@ def add_log(text):
 
 
 def split_log(line):
-    """'- 14:05 text' -> ('14:05', 'text')."""
+    """'- 14:05 text' -> ('14:05', 'text'); <br> -> newline."""
     m = re.match(r"^- (\d{1,2}:\d{2})\s+(.*)$", line)
-    return (m.group(1), m.group(2)) if m else ("", line[2:])
+    return (m.group(1), from_md(m.group(2))) if m else ("", from_md(line[2:]))
 
 
 def set_task_done(tasks, task, done):
@@ -701,14 +746,14 @@ def cmd_status():
     lines = []
     if pending:
         lines.append(f"<b>Remaining ({len(pending)})</b>")
-        lines += [f"  ○  {'!' * t.prio + ' ' if t.prio else ''}{esc(t.text)}"
+        lines += [f"  ○  {'!' * t.prio + ' ' if t.prio else ''}{esc(flat(t.text))}"
                   + (f"  · {due_label(t.due)}{' ↻' if t.every else ''}" if t.due else "")
                   for t in pending[:12]]
         if len(pending) > 12:
             lines.append(f"  … {len(pending) - 12} more")
     if done:
         lines.append(f"<b>Done today ({len(done)})</b>")
-        lines += [f"  ✓  {esc(t.text)}" for t in done[:8]]
+        lines += [f"  ✓  {esc(flat(t.text))}" for t in done[:8]]
         if len(done) > 8:
             lines.append(f"  … {len(done) - 8} more")
     if not lines:
@@ -767,7 +812,7 @@ def cmd_quickadd():
 
 
 def cmd_add(text):
-    text, due, every, prio, bad = split_spec(" ".join(text.split()))
+    text, due, every, prio, bad = split_spec(tidy(text))
     if bad:
         sys.exit(f"tasks: {bad} is not a date I know (try @fri, @tomorrow 5pm, @20/10, @2h, @every mon)")
     if not text:
@@ -850,7 +895,7 @@ def cmd_day(day):
     if not DATE_RE.fullmatch(day or ""):
         return print(json.dumps({}))
     sec = read_day(day)
-    strip = lambda l: re.sub(r"^- \[[ xX]\] ", "", l)
+    strip = lambda l: from_md(re.sub(r"^- \[[ xX]\] ", "", l))
     print(json.dumps({"day": day, "title": dt.date.fromisoformat(day).strftime("%A, %-d %B %Y"),
                       "done": [strip(l) for l in sec["done"]], "open": [strip(l) for l in sec["open"]],
                       "log": [{"stamp": split_log(l)[0], "text": split_log(l)[1]} for l in sec["log"]],
@@ -891,7 +936,7 @@ def cmd_op(args):
         day = today()
         sec = read_day(day)
         if action == "log":
-            text = " ".join(" ".join(args[1:]).split())
+            text = tidy(" ".join(args[1:]))
             if not text:
                 return reply(False, "Type an update first")
             snapshot()
@@ -905,16 +950,16 @@ def cmd_op(args):
             del sec["log"][n]
             msg = "Deleted log entry"
         else:
-            text = " ".join(" ".join(args[2:]).split())
+            text = tidy(" ".join(args[2:]))
             if not text:
                 return reply(False, "A log entry needs some text")
             stamp, _ = split_log(sec["log"][n])
-            sec["log"][n] = f"- {stamp} {text}" if stamp else f"- {text}"
+            sec["log"][n] = f"- {stamp} {to_md(text)}" if stamp else f"- {to_md(text)}"
             msg = "Edited log entry"
         write_day(day, sec)
         return reply(True, msg)
     if action == "add":
-        text, due, every, prio, bad = split_spec(" ".join(" ".join(args[1:]).split()))
+        text, due, every, prio, bad = split_spec(tidy(" ".join(args[1:])))
         if bad:
             return reply(False, bad_date.format(bad))
         if not text:
@@ -923,7 +968,7 @@ def cmd_op(args):
         snapshot()
         tasks.append(Task(text, added=today(), due=due, every=every, prio=prio or 0))
         commit(tasks)
-        return reply(True, f"Added “{text}”" + (f" · due {due_long(due)}" if due else ""))
+        return reply(True, f"Added “{head_line(text)}”" + (f" · due {due_long(due)}" if due else ""))
     if len(args) < 3 or not args[1].lstrip("-").isdigit():
         return reply(False, "usage: op ACTION INDEX TEXT [ARG]")
     tasks = load()
@@ -947,16 +992,16 @@ def cmd_op(args):
         return reply(True, "")
     if action in ("done", "undone"):
         nxt = set_task_done(tasks, t, action == "done")
-        msg = (f"Done: “{t.text}”" + (f" · next one due {due_long(nxt.due)}" if nxt else "")
-               if action == "done" else f"Back on the list: “{t.text}”")
+        msg = (f"Done: “{head_line(t.text)}”" + (f" · next one due {due_long(nxt.due)}" if nxt else "")
+               if action == "done" else f"Back on the list: “{head_line(t.text)}”")
     elif action == "delete":
         tasks.remove(t)
-        msg = f"Deleted “{t.text}”"
+        msg = f"Deleted “{head_line(t.text)}”"
     elif action == "prio":
         t.prio = int(arg) % 4 if arg.isdigit() else (t.prio + 1) % 4
-        msg = ("No priority" if not t.prio else "!" * t.prio) + f": “{t.text}”"
+        msg = ("No priority" if not t.prio else "!" * t.prio) + f": “{head_line(t.text)}”"
     elif action == "rename":
-        new, due, every, prio, bad = split_spec(" ".join(arg.split()))
+        new, due, every, prio, bad = split_spec(tidy(arg))
         if bad:
             return reply(False, bad_date.format(bad))
         if not new:
@@ -971,7 +1016,7 @@ def cmd_op(args):
         spec = arg.strip().lstrip("@")
         if not spec:
             t.due, t.every = "", ""
-            msg = f"No deadline: “{t.text}”"
+            msg = f"No deadline: “{head_line(t.text)}”"
         else:
             got = parse_spec(spec)
             if not got:
@@ -989,12 +1034,12 @@ def cmd_list():
     print(f"Remaining ({len(pending)})")
     for t in pending:
         age = t.age_days()
-        print(f"  [ ] {'!' * t.prio + ' ' if t.prio else ''}{t.text}" + (f"   ({age}d)" if age else "") +
+        print(f"  [ ] {'!' * t.prio + ' ' if t.prio else ''}{flat(t.text)}" + (f"   ({age}d)" if age else "") +
               (f"   due {due_long(t.due)} ({due_label(t.due)})" if t.due else "") +
               (f"   {rule_label(t.every)}" if t.every else ""))
     print(f"Done today ({len(done)})")
     for t in done:
-        print(f"  [x] {t.text}   {t.done_at[11:16]}")
+        print(f"  [x] {flat(t.text)}   {t.done_at[11:16]}")
 
 
 def cmd_checkin(kind=None):
@@ -1117,8 +1162,10 @@ def cmd_remind():
             head = f"Due in {span_words(rem)}"
         if mark is None:
             head += f" (due {'in ' + span_words(rem) if rem > 0 else span_words(rem) + ' ago'})"
-        note = {"title": f"{head}: {'!' * t.prio + ' ' if t.prio else ''}{t.text}",
-                "body": f"Deadline: {due_long(t.due)}" + (f" · {rule_label(t.every)}" if t.every else ""),
+        first, _, more = t.text.partition("\n")
+        note = {"title": f"{head}: {'!' * t.prio + ' ' if t.prio else ''}{first}",
+                "body": (more.strip() + "\n" if more.strip() else "")
+                        + f"Deadline: {due_long(t.due)}" + (f" · {rule_label(t.every)}" if t.every else ""),
                 "critical": critical, "text": t.text, "due": t.due}
         arg = base64.urlsafe_b64encode(json.dumps(note).encode()).decode()
         # Its own process (through Hyprland, see open_panel) so it can wait

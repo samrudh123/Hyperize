@@ -165,8 +165,9 @@ Rectangle {
             Text {
                 width: parent.width - (prio.visible ? prio.width + 6 : 0)
                 text: card.t.text || ""
+                textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                maximumLineCount: 2
+                maximumLineCount: 6
                 elide: Text.ElideRight
                 color: card.t.done ? Theme.overlay1 : Theme.text
                 font.strikeout: !!card.t.done
@@ -258,10 +259,10 @@ Rectangle {
         y: 11
         width: parent.width - 24
         spacing: 8
-        SettingsField {
+        SettingsArea {
             id: editText
             width: parent.width
-            placeholder: "Task text (! / !! / !!! and @when work here too)"
+            placeholder: "Task text (! / !! / !!! and @when work here too · Shift+Enter: new line)"
             onAccepted: card.save()
             onEscaped: card.pop.editing = ""
         }
