@@ -30,6 +30,9 @@
 //                     the bottom does nothing. 3-finger swipe up / down sends
 //                     these (hypr/zen-swipe.sh)
 //   mouse             moving the cursor onto another tile focuses it (follow_mouse)
+//   site prompts      (allow notifications, location, save password…) open in the
+//                     top-right corner of their own tile, not under the URL bar;
+//                     hover focus pauses while one is open
 //   animations        Hyprland's own (`hyprctl animations -j`; hyprland.conf until it answers): tiles pop in (windowsIn),
 //                     slide/resize into place (windows), shrink + fade out (windowsOut);
 //                     switching workspace crossfades (workspacesIn / workspacesOut)
@@ -982,7 +985,7 @@
 
   function focusFollowsMouse(e) {
     try {
-      if (e.buttons || P.open) return;
+      if (e.buttons || P.open || promptOpen()) return;
       const cur = current(), g = groupOf(cur);
       if (!g) return;
       const tab = tileAt(e, g);
@@ -991,6 +994,45 @@
       gBrowser.selectedTab = tab;
       tab.linkedBrowser.focus();
     } catch (err) { log(err); }
+  }
+
+  // ── site prompts inside the tile ──
+  //
+  // A site's prompt (allow notifications / location / camera, save password,
+  // install add-on…) belongs to one tab, but Firefox hangs it off the URL bar —
+  // outside the tile. Reaching for Allow/Block then crossed other tiles, the
+  // hover focus above switched tab, and the prompt vanished (Firefox only shows
+  // the selected tab's prompts; back on the tab it came back by the URL bar).
+  // Now it opens INSIDE its own tile, in the top-right corner, so the way to
+  // it stays on that tile; and while one is open, hovering doesn't switch tiles
+  // (a click on another tile still does). Prompts anchored anywhere else (a
+  // toolbar button) are left alone.
+  const PROMPT_INSET = 10;
+  const promptPanel = () => document.getElementById("notification-popup");
+  function promptOpen() {
+    const p = promptPanel();
+    return !!p && (p.state === "open" || p.state === "showing");
+  }
+  // the URL bar's icons, or Firefox's fallbacks when those are hidden (the tab, nothing)
+  function urlbarAnchor(a) {
+    return !a || a.localName === "tab" ||
+      !!(a.closest && a.closest("#urlbar-container, #urlbar, #identity-box, #notification-popup-box, #page-action-buttons"));
+  }
+  function hookPrompts() {
+    const panel = promptPanel();
+    if (!panel || panel.openPopup.riceTiles) return;
+    const orig = panel.openPopup;
+    const wrapped = function (anchor, opts, ...rest) {
+      try {
+        const b = gBrowser.selectedBrowser;
+        if (urlbarAnchor(anchor) && b && b.checkVisibility()) {
+          return orig.call(this, b, { position: "topright topright", x: -PROMPT_INSET, y: PROMPT_INSET });
+        }
+      } catch (e) { log(e); }
+      return orig.call(this, anchor, opts, ...rest);
+    };
+    wrapped.riceTiles = true;
+    panel.openPopup = wrapped;
   }
 
   // ── animations: Hyprland's own ──
@@ -1890,6 +1932,7 @@
     hookBlur();
     hookLastClose();
     hookSplitter();
+    hookPrompts();
     setupAnimations();
     freshStartDone();
     // starting up: land on the most recent workspace, not a new tab
