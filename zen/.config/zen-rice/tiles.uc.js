@@ -48,6 +48,10 @@
 //                     word jump, in the page and in the URL bar
 //   Alt+T             flip the focused tile's split row ↔ column (togglesplit)
 //   Ctrl+W            closes the focused tile (Zen's own; the others re-tile)
+//   Ctrl+Alt+L        send this workspace (tab or whole split) to Little Zen, Zen's
+//                     small window; also the tab's right-click "Send to Little Zen"
+//                     and Shift+L in the picker. Links from other apps open in the
+//                     big window, not Little Zen (Settings › Links can turn it back on)
 //   Zen's own splits  dwindle too: "Split tabs" / Ctrl+Alt+G spiral instead of a
 //                     grid, and a tab added to a split ("Open link in split view",
 //                     Glance's split, a drop on a tile) splits one tile, not the
@@ -58,6 +62,7 @@
 //   Tab / Shift+Tab, ← → / h l, wheel   move      Enter / click     go there
 //   hold Alt and tap Tab, let go of Alt  go to the card you tabbed to
 //   1-9, 0  select that card          m  carry the focused tile along (Shift+Enter once)
+//   Shift+L  send that workspace to Little Zen
 //   x / Delete  close that workspace  /  search titles + addresses (Esc clears)
 //   Esc / q / right click / click outside  close
 //
@@ -1653,7 +1658,7 @@
     el("div", "rw-sep", P.bar);
     P.dots = el("div", "rw-dots", P.bar);
     el("div", "rw-sep", P.bar);
-    el("div", "rw-hint", P.bar, "↹ move · ⏎ go · m carry · x close · / search");
+    el("div", "rw-hint", P.bar, "↹ move · ⏎ go · m carry · L Little Zen · x close · / search");
     P.cap = el("div", "rw-cap", root);
     P.title = el("div", "rw-title", P.cap);
     P.sub = el("div", "rw-sub", P.cap);
@@ -1726,6 +1731,12 @@
     }, 50);
   }
 
+  function sendSelected() {
+    const c = P.cards[P.target];
+    closePicker();
+    if (c && c.unit) sendToLittle(c.unit.tabs).catch(log);
+  }
+
   // while searching: the first match that isn't where you already are
   function firstMatch() {
     const i = P.cards.findIndex((c) => !c.current);
@@ -1755,6 +1766,7 @@
     if (k === "Home") return select(0);
     if (k === "End") return select(P.cards.length - 1);
     if (k === "m") { P.carry = !P.carry; return render(); }
+    if (k === "L") return sendSelected();
     if (k === "x" || k === "Delete") return closeSelected();
     if (k === "/") { P.searching = true; return render(); }
     const m = /^Digit([0-9])$/.exec(e.code);
@@ -1763,6 +1775,149 @@
       const i = P.cards.findIndex((c) => c.num === want);
       if (i >= 0) select(i);
     }
+  }
+
+  // ── Little Zen ───────────────────────────────────────────────────────────
+  // Zen 1.26's small single-page window. Links from other apps no longer go
+  // there (externalLinksToSpaces); instead a workspace is SENT there on demand:
+  // the tab's right-click menu, Ctrl+Alt+L, or Shift+L in the picker. The real
+  // tab moves (history, logins, a playing video carry over), a split arriving
+  // as the same split. Its "Open in" button brings it back, split and all.
+
+  const LITTLE_MOD = "resource:///modules/zen/littlewindow/ZenLittleWindow.sys.mjs";
+  function littleZen() {
+    try { return ChromeUtils.importESModule(LITTLE_MOD).ZenLittleWindow; } catch (e) { return null; }
+  }
+  const IN_LITTLE = () => !!littleZen()?.isLittleWindow(window);
+
+  // Zen's default is the opposite (no routing file = Little Zen). Done once per
+  // profile, so turning it back on in Settings › Links sticks.
+  async function externalLinksToSpaces() {
+    const PREF = "rice.little-zen.external-links-set";
+    if (Services.prefs.getBoolPref(PREF, false) || !littleZen()) return;
+    let m;
+    try {
+      ({ gZenSpaceRoutingManager: m } = ChromeUtils.importESModule(
+        "resource:///modules/zen/spacerouting/ZenSpaceRoutingManager.sys.mjs"));
+    } catch (e) { return; }
+    if (m._riceLinksChecking) return;
+    m._riceLinksChecking = true;
+    const probe = Services.io.newURI("https://example.com/");
+    // the routing file loads asynchronously; this reads true once it has, while
+    // external links still default to Little Zen
+    for (let i = 0; i < 60; i++) {
+      if (m.shouldOpenExternalUriInLittleWindow(probe)) {
+        m.setDefaultExternalRoute("most-recent-space");
+        m.saveRoutes();
+        Services.prefs.setBoolPref(PREF, true);
+        return;
+      }
+      if (m.getDefaultExternalRoute() !== "little-window") {   // already set by the user
+        Services.prefs.setBoolPref(PREF, true);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    m._riceLinksChecking = false;
+  }
+
+  // what "send" takes for a tab: the tabs selected with it, or its workspace
+  function sendSet(tab) {
+    if (tab.multiselected && gBrowser.selectedTabs.length > 1) return gBrowser.selectedTabs.slice();
+    const g = groupOf(tab);
+    return g ? g.tabs.filter(usable) : [tab];
+  }
+
+  // A Little Zen window shows no tabs, so Zen won't split in one; this one may.
+  // Its "Open in" puts the split back together in the big window.
+  function letLittleSplit(lw) {
+    const sp = lw.gZenViewSplitter;
+    Object.defineProperty(sp, "canSplit", { get: () => true, configurable: true });
+    if (sp.MAX_TABS < MAX_TILES) sp.MAX_TABS = MAX_TILES;
+    const gl = lw.gZenLittleWindow;
+    if (!gl || gl._riceSplitBack) return;
+    gl._riceSplitBack = true;
+    const own = gl.openInSpace.bind(gl);
+    gl.openInSpace = async (spaceId) => {
+      const g = sp._data[0];
+      const keys = g ? g.tabs.map((t) => t.linkedBrowser?.permanentKey) : [];
+      const sel = lw.gBrowser.selectedTab?.linkedBrowser?.permanentKey;
+      const target = await own(spaceId);
+      try {
+        if (target && keys.length > 1) {
+          // a moved tab keeps its browser's permanentKey
+          const find = (k) => target.gBrowser.tabs.find((t) => t.linkedBrowser?.permanentKey === k);
+          const tabs = keys.map(find).filter(Boolean);
+          if (tabs.length > 1) {
+            target.gZenViewSplitter.splitTabs(tabs, undefined, Math.max(0, keys.indexOf(sel)));
+          }
+        }
+      } catch (e) { log(e); }
+      return target;
+    };
+  }
+
+  async function sendToLittle(list) {
+    const L = littleZen();
+    if (!L) return toast("Little Zen needs Zen 1.26 or newer");
+    if (IN_LITTLE()) return;
+    const tabs = list.filter(usable);
+    if (!tabs.length) return;
+    // a pinned tab or an Essential keeps its place: a copy of it goes instead
+    const keep = tabs.filter((t) => t.pinned || t.hasAttribute("zen-essential"));
+    const move = tabs.filter((t) => !keep.includes(t)).slice(0, MAX_TILES);
+    if (!move.length) {
+      L.open({ openerWindow: window, url: keep[0].linkedBrowser.currentURI.spec, atPointer: false });
+      return toast("Pinned tabs stay here: a copy opened in Little Zen");
+    }
+    const focus = move.reduce((a, b) => (recency(b) > recency(a) ? b : a));
+    // Firefox closes a window whose last tab is moved out; leave a new tab
+    const left = gBrowser.tabs.filter((t) => usable(t) && !move.includes(t));
+    if (!left.length) gBrowser.addTrustedTab("about:newtab", { inBackground: true });
+
+    const lw = L.open({ openerWindow: window, url: "about:blank", atPointer: false });
+    await new Promise((r) => lw.addEventListener("load", r, { once: true }));
+    await lw.delayedStartupPromise;
+    const lg = lw.gBrowser;
+    const blank = lg.tabs.find((t) => !t.hasAttribute("zen-empty-tab"));
+    const moved = [];
+    // the first tab takes the place of the window's blank one, as "Move to New
+    // Window" does; the rest are adopted after it, in order
+    if (blank && lg.swapBrowsersAndCloseOther(blank, move[0])) moved.push(blank);
+    for (const t of move.slice(moved.length)) {
+      const n = lg.adoptTab(t, { tabIndex: lg.tabs.length });
+      if (n) moved.push(n);
+    }
+    if (!moved.length) { lw.close(); return toast("Couldn't move that to Little Zen"); }
+    const at = Math.max(0, move.indexOf(focus));
+    lg.selectedTab = moved[Math.min(at, moved.length - 1)];
+    letLittleSplit(lw);
+    if (moved.length > 1) lw.gZenViewSplitter.splitTabs(moved, undefined, at);
+    lw.focus();
+  }
+
+  function addLittleMenu() {
+    if (IN_LITTLE() || !littleZen()) return;
+    const menu = document.getElementById("tabContextMenu");
+    const after = document.getElementById("context_openTabInWindow");
+    if (!menu || document.getElementById("rice_sendToLittleZen")) return;
+    const item = document.createXULElement("menuitem");
+    item.id = "rice_sendToLittleZen";
+    item.setAttribute("label", "Send to Little Zen");
+    if (after) after.after(item); else menu.appendChild(item);
+    menu.addEventListener("popupshowing", (e) => {
+      if (e.target !== menu) return;
+      const tab = TabContextMenu.contextTab;
+      const set = tab ? sendSet(tab).filter(usable) : [];
+      item.hidden = !set.length;
+      item.setAttribute("label", set.length > 1
+        ? (groupOf(tab) && !tab.multiselected ? "Send Split View to Little Zen" : `Send ${set.length} Tabs to Little Zen`)
+        : "Send to Little Zen");
+    });
+    item.addEventListener("command", () => {
+      const tab = TabContextMenu.contextTab;
+      if (tab) sendToLittle(sendSet(tab)).catch(log);
+    });
   }
 
   // ── keys ─────────────────────────────────────────────────────────────────
@@ -1800,6 +1955,11 @@
       else if (alt && !e.shiftKey && ARROW[e.code] && inSplit()) { focusDir(ARROW[e.code]); done = true; }
       else if (alt && e.shiftKey && ARROW[e.code] && inSplit()) { moveDir(ARROW[e.code]); done = true; }
       else if (ctrlAlt && ARROW[e.code] && inSplit()) { resizeDir(ARROW[e.code]); done = true; }
+      else if (ctrlAlt && e.code === "KeyL" && !IN_LITTLE() && littleZen()) {
+        const u = units().find((x) => x.current);
+        if (u) sendToLittle(u.tabs).catch(log);
+        done = true;
+      }
       else if (ctrl && !e.shiftKey && e.code === "KeyT") { tileNew(); done = true; }
       else if (ctrl && e.code === "Tab") { cycleTile(e.shiftKey ? -1 : 1); done = true; }
       else if (ctrl && !e.shiftKey && (e.code === "ArrowLeft" || e.code === "ArrowRight"))
@@ -1933,6 +2093,8 @@
     hookLastClose();
     hookSplitter();
     hookPrompts();
+    addLittleMenu();
+    externalLinksToSpaces().catch(log);
     setupAnimations();
     freshStartDone();
     // starting up: land on the most recent workspace, not a new tab
@@ -1951,7 +2113,7 @@
     window.addEventListener("deactivate", () => { closePicker(); endDrag(null); altHeld = false; });
     window.addEventListener("resize", () => { if (P.open) { build(); render(); } });
     window.riceTiles = { ANIM_DEBUG: () => ANIM, units, mostRecent, cycleTile, landOnRecent, tileNew, newWorkspace, moveTile, step, focusDir, moveDir, resizeDir,
-                         toggleSplit, openPicker, closePicker, isEmptyWs, P, dwindleTree, warpTo, get mouse() { return mouse; }, get lastMouse() { return lastMouse; }, get altHeld() { return altHeld; }, get drag() { return drag; } };
+                         toggleSplit, openPicker, closePicker, sendToLittle, isEmptyWs, P, dwindleTree, warpTo, get mouse() { return mouse; }, get lastMouse() { return lastMouse; }, get altHeld() { return altHeld; }, get drag() { return drag; } };
   } catch (e) {
     log(e);
   }

@@ -108,6 +108,19 @@ file (and in `hypr/CHEATSHEET.md`). Loaded straight from this folder by
   shortcut or bare modifier — pressed in a chrome input in the last 2.5 s). A caret merely sitting in the URL bar no longer blocks it —
   that is how Zen often starts, and hover did nothing until the first click.
   Position fallback when something overlays the page.
+- Little Zen (Zen 1.26's small window) is on demand only. Once per profile
+  (`rice.little-zen.external-links-set`) the space-routing default for links
+  from other apps is set to `most-recent-space`, so they open in the big window
+  again (Settings › Links turns Little Zen back on, and that sticks). Ctrl+Alt+L,
+  the tab menu's "Send to Little Zen" and Shift+L in the picker MOVE a workspace
+  there: the first tab swaps into the new window's blank tab
+  (`swapBrowsersAndCloseOther`), the rest are `adoptTab`ed, so history and page
+  state carry over. Zen won't split in a Little Zen window (`canSplit` is false
+  when tabs are hidden); `letLittleSplit()` overrides that on the instance and
+  wraps its `openInSpace` ("Open in Zen") to re-split the tabs in the big window
+  (found by `linkedBrowser.permanentKey`). Pinned tabs and Essentials stay: a
+  copy opens instead. If the moved tabs were the window's last, a new tab is
+  added first (Firefox closes a window whose last tab is moved out).
 
 Testing: a scratch profile, `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 zen --headless
 --marionette` and chrome-context scripts; keys through `nsITextInputProcessor`
