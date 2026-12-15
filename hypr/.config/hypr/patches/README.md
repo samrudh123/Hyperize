@@ -18,6 +18,22 @@ and `<br />` (any case) are replaced by `\n` before Pango sees the body.
 `build/mako.sh` builds the installed package's version into `~/.local/bin`
 (first on Hyprland's PATH); re-run it after a pacman mako update.
 
+## zathura-2026.10.23-single-click.patch (Arch; `build/zathura.sh`)
+
+`double-click-follow false` is meant to make one click follow a link, but in
+2026.10.23 a plain click follows nothing either way: the press handler
+(`page-widget.c`) starts a selection at the click point (x2/y2 = click, not
+-1), so the release skips the "simple single click" branch; and since no
+motion built a selection list, it skips the selection branch too. A click with
+a pixel of jitter over a link's TEXT only selects that text. The patch adds a
+branch: with double-click-follow false, a release within 5 px of its press
+clears any tiny selection and follows the link under it. Drags still select.
+Verified in broadway (GDK_BACKEND=broadway + headless browser pointer actions,
+fake xdg-open logging): unpatched = nothing, double click with `true` = opens.
+The binary goes to ~/.local/opt/zathura and is only used while /usr/bin/zathura
+is the build it was made for (plugins must match): rebuild after an update, and
+drop the patch once upstream fixes it.
+
 ## nwg-drawer-0.7.5-context-menu.patch
 
 Gives the app grid (`SUPER+D`) a real right-click context menu.

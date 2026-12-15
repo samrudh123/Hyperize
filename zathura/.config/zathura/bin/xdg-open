@@ -1,0 +1,6 @@
+#!/bin/sh
+# Zathura's link opener: ~/.local/bin/zathura puts this directory first in
+# zathura's PATH, so its external links come here instead of the real
+# xdg-open. link-guard.py opens web links in Zen, asking first only for
+# suspicious ones (and takes this directory back out of PATH).
+exec python3 "$HOME/.config/zathura/link-guard.py" "$@"

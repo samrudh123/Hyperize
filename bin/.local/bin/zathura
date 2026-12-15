@@ -1,0 +1,18 @@
+#!/bin/sh
+# zathura, with
+#  * single-click links: the patched build from build/zathura.sh, but only
+#    while /usr/bin/zathura is still the one it was built for (its plugins must
+#    match); after a distro update this falls back to /usr/bin/zathura until
+#    build/zathura.sh runs again
+#  * external links through ~/.config/zathura/link-guard.py (straight to Zen;
+#    a question only for suspicious links): zathura opens links with `xdg-open`
+#    from PATH, so a private xdg-open goes first in its PATH only
+# The desktop file, yazi and xdg-open of a PDF all find this through
+# ~/.local/bin in PATH.
+shim="$HOME/.config/zathura/bin"
+[ -x "$shim/xdg-open" ] && PATH="$shim:$PATH" && export PATH
+own="$HOME/.local/opt/zathura"
+if [ -x "$own/zathura" ] && [ "$(stat -c '%Y %s' /usr/bin/zathura 2>/dev/null)" = "$(cat "$own/built-for" 2>/dev/null)" ]; then
+    exec "$own/zathura" "$@"
+fi
+exec /usr/bin/zathura "$@"

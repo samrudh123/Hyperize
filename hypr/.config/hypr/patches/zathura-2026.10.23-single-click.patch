@@ -1,0 +1,23 @@
+diff --git a/zathura/page-widget.c b/zathura/page-widget.c
+index 759b665..616c01b 100644
+--- a/zathura/page-widget.c
++++ b/zathura/page-widget.c
+@@ -1107,6 +1107,18 @@ static void cb_zathura_page_widget_button_release_event(GtkGestureClick* gesture
+     if (priv->zathura->global.double_click_follow) {
+       evaluate_link_at_mouse_position(page, oldx, oldy);
+     }
++  } else if (priv->zathura->global.double_click_follow == false &&
++             ABS(priv->mouse.selection.x2 - priv->mouse.selection.x1) < 5 &&
++             ABS(priv->mouse.selection.y2 - priv->mouse.selection.y1) < 5) {
++    /* a click (a few pixels of hand jitter allowed), not a drag: follow the
++     * link under it. The press starts a selection at the click point, so a
++     * click without motion never reached either branch, and one with jitter
++     * over a link's own text only selected that text. */
++    if (priv->selection.list != NULL) {
++      zathura_page_widget_clear_selection(page);
++      zathura_page_widget_redraw_canvas(page);
++    }
++    evaluate_link_at_mouse_position(page, oldx, oldy);
+   } else if (priv->selection.list != NULL) {
+     zathura_rectangle_t tmp = priv->mouse.selection;
+ 

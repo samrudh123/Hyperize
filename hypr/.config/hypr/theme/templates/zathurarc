@@ -20,6 +20,13 @@ set page-h-padding          10
 set scroll-page-aware       true
 set incremental-search      true
 
+# Links: one click follows (drag still selects text). Zathura's own
+# "Open external link? [Y/n]" asks for EVERY link, so it is off; external links
+# go through link-guard.py instead (~/.local/bin/zathura puts its xdg-open first
+# in zathura's PATH): straight to Zen, a question only for suspicious ones.
+set double-click-follow     false
+set open-link-confirm       false
+
 # zathura 2026.02 throws away every page's rendered image on each scroll step
 # and repaints from its thumbnail until the re-render lands. Thumbnails over
 # this many pixels are stored downscaled (blurry) and never refreshed, so they

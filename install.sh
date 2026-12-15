@@ -73,7 +73,7 @@ do_packages() {
 do_build() {
     local builds
     case $DISTRO in
-        arch) builds=(yazi mpvpaper termfilechooser nwg zen vscode youtube-music mako spicetify catppuccin) ;;
+        arch) builds=(yazi mpvpaper termfilechooser nwg zen vscode youtube-music mako spicetify catppuccin zathura) ;;
         *)    builds=(fonts yazi quickshell mpvpaper termfilechooser nwg zen catppuccin) ;;
     esac
     for b in "${builds[@]}"; do
