@@ -86,12 +86,17 @@ fi
 # tiled; among overlapping candidates the most recently focused wins (lowest
 # focusHistoryID), which is the one drawn on top.
 read -r cx cy < <(hyprctl cursorpos | tr -d ',')
-visible=$(hyprctl monitors -j | jq -c '[.[] | .activeWorkspace.id, .specialWorkspace.id] | map(select(. != 0))')
+# Names, not ids: 0.57 omits "id" for special workspaces, so every id-less
+# scratchpad window matched the id-less (even hidden) special slot. A shown
+# scratchpad is drawn above its workspace, so it outranks everything but pins.
+visible=$(hyprctl monitors -j | jq -c '[.[] | .activeWorkspace.name, .specialWorkspace.name] | map(select(. != null and . != ""))')
 win=$(hyprctl clients -j | jq -r --argjson x "$cx" --argjson y "$cy" --argjson ws "$visible" '
-    [ .[] | select(.mapped and (.hidden | not) and (.workspace.id as $w | $ws | index($w)))
+    [ .[] | select(.mapped and (.hidden | not) and (.workspace.name as $w | $ws | any(. == $w)))
           | select($x >= .at[0] and $x < .at[0] + .size[0]
                and $y >= .at[1] and $y < .at[1] + .size[1]) ]
-    | sort_by((if .pinned then 0 elif .fullscreen == 2 then 1 elif .floating then 2 else 3 end),
+    | sort_by((if .pinned then 0 else 1 end),
+              (if (.workspace.name | startswith("special:")) then 0 else 1 end),
+              (if .fullscreen == 2 then 1 elif .floating then 2 else 3 end),
               .focusHistoryID)
     | first // empty
     | "\(.address)\t\(.class)\t\(.tags | map(select(test("^op[0-9]+$"))) | first // "")"')

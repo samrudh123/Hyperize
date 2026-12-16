@@ -142,10 +142,11 @@ def main():
     if not a or not a.get("address") or a.get("fullscreen"):
         return movefocus(d)
 
-    ws, mon = a["workspace"]["id"], a["monitor"]
+    # match on name: 0.57 omits "id" for special workspaces (scratchpad)
+    ws, mon = a["workspace"]["name"], a["monitor"]
     others = [c for c in clients
               if c["address"] != a["address"] and c["mapped"] and not c["hidden"]
-              and c["monitor"] == mon and (c["workspace"]["id"] == ws or c["pinned"])
+              and c["monitor"] == mon and (c["workspace"]["name"] == ws or c["pinned"])
               and (c["class"] or c["title"])]     # skip XWayland drag helpers (no_focus rule)
     floats = [c for c in others if c["floating"]]
     tiled = [c for c in others if not c["floating"]]

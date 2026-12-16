@@ -133,11 +133,13 @@ def slurp(boxes=None):
 def window_boxes():
     """'x,y wxh title' for every window on a visible workspace (slurp -r)."""
     mons = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True).stdout)
-    visible = {m["activeWorkspace"]["id"] for m in mons} | {m["specialWorkspace"]["id"] for m in mons}
+    # names, not ids: 0.57 omits "id" for special workspaces
+    visible = ({m["activeWorkspace"]["name"] for m in mons}
+               | {m["specialWorkspace"]["name"] for m in mons}) - {""}
     clients = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True).stdout)
     lines = []
     for c in clients:
-        if c["workspace"]["id"] in visible and c.get("mapped", True) and not c.get("hidden"):
+        if c["workspace"]["name"] in visible and c.get("mapped", True) and not c.get("hidden"):
             (x, y), (w, h) = c["at"], c["size"]
             lines.append(f"{x},{y} {w}x{h}")
     return "\n".join(lines) + "\n"

@@ -34,6 +34,7 @@ import json
 import os
 import select
 import socket
+import subprocess
 import sys
 import time
 import traceback
@@ -93,6 +94,28 @@ def log_error(what):
     except OSError:
         pass
     log(what)
+    notify_error(what)
+
+
+# The error log alone went unread for a week once. Pop a desktop notification
+# too, at most every 30 min so a crash loop can't spam the screen.
+_last_notify = 0.0
+
+
+def notify_error(what):
+    global _last_notify
+    now = time.monotonic()
+    if _last_notify and now - _last_notify < 1800:
+        return
+    _last_notify = now
+    try:
+        subprocess.Popen(
+            ["/usr/bin/notify-send", "-u", "critical", "-a", "workspace-stack",
+             "Workspace stacking is broken",
+             f"{what}. Details: ~/.local/state/hypr-logs/workspace-stack.log"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
 
 
 def _base():
@@ -133,6 +156,11 @@ def query(what):
     return json.loads(request("j/" + what))
 
 
+def ws_id(client):
+    """Normal workspace id, or -1 for special/missing (see plan())."""
+    return (client.get("workspace") or {}).get("id", -1)
+
+
 def plan():
     """Work out the renumbering. Returns (moves, target_workspace) or None."""
 
@@ -146,15 +174,18 @@ def plan():
 
     # Normal workspaces only. Special workspaces (the SUPER+S scratchpad) use
     # negative ids and must never be renumbered.
+    # 0.57 leaves "id" out of special workspaces entirely (0.53 gave them a
+    # negative id), so never index it directly: that KeyError silently
+    # disabled stacking whenever a window sat in the scratchpad.
     clients = [
         c
         for c in query("clients")
-        if c["workspace"]["id"] >= 1 and not c.get("pinned")
+        if ws_id(c) >= 1 and not c.get("pinned")
     ]
 
     counts = {}
     for c in clients:
-        counts[c["workspace"]["id"]] = counts.get(c["workspace"]["id"], 0) + 1
+        counts[ws_id(c)] = counts.get(ws_id(c), 0) + 1
 
     # .get: mid-suspend / monitor reconfigure the reply can lack an id
     active = query("activeworkspace").get("id", -1)
@@ -167,9 +198,9 @@ def plan():
     mapping = {old: new for new, old in enumerate(sorted(occupied), start=1)}
 
     moves = [
-        (c["address"], mapping[c["workspace"]["id"]])
+        (c["address"], mapping[ws_id(c)])
         for c in clients
-        if mapping[c["workspace"]["id"]] != c["workspace"]["id"]
+        if mapping[ws_id(c)] != ws_id(c)
     ]
     if not moves:
         return None
