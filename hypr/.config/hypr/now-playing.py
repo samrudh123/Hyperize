@@ -596,7 +596,11 @@ def main(cffi=False, scope=None):
     # pipe — and with nothing playing that can be never. Its playerctl
     # followers go with it (die_with_parent).
     die_with_parent()
-    q = queue.Queue()
+    # SimpleQueue, not Queue: the SIGUSR1 handler below runs in the main
+    # thread, possibly while q.get() holds Queue's (non-reentrant) mutex —
+    # its put() then waited on that mutex forever: the pill froze, and the
+    # follower threads piled up behind it. SimpleQueue.put is reentrant.
+    q = queue.SimpleQueue()
     # SIGUSR1 = "redraw now" (nudge_bars(): seekto, media-seek.sh). While
     # PAUSED nothing else wakes this loop after a seek — KDE Connect emits no
     # Seeked for a seek sent through it — so the bar kept the old time.
