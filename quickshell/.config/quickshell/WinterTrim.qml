@@ -3,7 +3,8 @@
 //   kind "ledge"   the bottom bar: snow settles on its top edge
 //   kind "lights"  the top bar: fairy lights hang along its bottom edge
 // It only registers with SeasonState; WinterOverlay draws both (they reach
-// outside the bar window). Not winter: does nothing.
+// outside the bar window). Not winter: does nothing — except on New Year's Day
+// (NewYearOverlay: gold lights, confetti on the ledges).
 import QtQuick
 import Quickshell
 
@@ -19,8 +20,8 @@ Item {
     readonly property string trimKind: kind
 
     anchors.fill: parent
-    readonly property bool on: visible && width > 8 && (kind === "ledge" ? SeasonState.capsOn
-                                                       : kind === "lights" ? SeasonState.lightsOn : false)
+    readonly property bool on: visible && width > 8 && (kind === "ledge" ? SeasonState.ledgesOn
+                                                       : kind === "lights" ? SeasonState.stripsOn : false)
     onOnChanged: on ? SeasonState.addLedge(trim) : SeasonState.removeLedge(trim)
     Component.onCompleted: if (on) SeasonState.addLedge(trim)
     Component.onDestruction: SeasonState.removeLedge(trim)

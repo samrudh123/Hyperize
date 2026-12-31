@@ -71,6 +71,16 @@ the same `main` branch. `install.sh` detects the distro and installs from
   waking (no mouse-move unlock), and closing the lid no longer starts a
   second hyprlock that could count as failed logins.
 
+### 🎆 New Year 2027 <sub>(Dec 31)</sub>
+
+By the date alone, on any theme: a countdown from 23:59:50, then a minute of
+fireworks launched from the bottom bar's pills, ending in **2027** written in
+sparks, and an envelope that opens on a New Year letter. All of Jan 1: gold lights under the top bar, confetti that lies on
+windows and pills until they move, fireworks when idle, a rocket when you click
+the clock, and a New Year terminal greeting. Locked, fullscreen or on low
+battery at midnight? The show waits for you. Switch and **Preview** in
+**Settings › Appearance › New Year**, or `qs ipc call newyear preview`.
+
 ### ❄️ Winter — the first seasonal theme <sub>(Nov 24)</sub>
 
 Two new themes in the theme picker (`SUPER+SHIFT+T`): **Winter Night** (dark)

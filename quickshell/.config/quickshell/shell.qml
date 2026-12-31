@@ -29,6 +29,15 @@ ShellRoot {
         model: SeasonState.winter ? Quickshell.screens : []
         WinterCover {}
     }
+    // New Year 2027 (NewYearState.qml): Dec 31 23:59:50 → the end of Jan 1
+    Variants {
+        model: NewYearState.present ? Quickshell.screens : []
+        NewYearOverlay {}
+    }
+    Variants {
+        model: NewYearState.present ? Quickshell.screens : []
+        NewYearShow {}
+    }
     // both bars on every screen (BarState.qml: what they share)
     Variants {
         model: Quickshell.screens

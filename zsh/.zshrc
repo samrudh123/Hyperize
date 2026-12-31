@@ -345,10 +345,22 @@ function fortunefetch() {
   elif [[ -r ~/.config/fastfetch/greeting.env ]]; then
     source ~/.config/fastfetch/greeting.env
   fi
+  # Jan 1 2027 (NewYearState.qml's day): New Year quotes and a line under the
+  # logo. FF_NEWYEAR=1 previews it; off with Settings › Appearance › New Year
+  local _ffny=
+  if [[ -n $FF_NEWYEAR || ${(%):-%D{%Y%m%d}} == 20270101 ]] &&
+     [[ "$(cat ~/.config/hypr/theme/season-fx.json 2>/dev/null)" != *'"newyear": false'* ]]; then
+    _ffny=$'\e[1;33m✦ Happy New Year 2027 ✦\e[0m'
+    [[ -r ~/.config/fastfetch/quotes/newyear.dat ]] && FF_QUOTES=(~/.config/fastfetch/quotes/newyear) FF_QUOTES_SHORT=(~/.config/fastfetch/quotes/newyear)
+  fi
   _ff_args=("${FF_ARGS[@]}") _ff_args_small=("${FF_ARGS_SMALL[@]}") _ff_compact_on=$FF_COMPACT
   _ff_art= _ff_art_small= _ff_cow= _ff_cow_small= _ff_size= _ff_shown= _ff_compact=
   [[ -n $FF_LOGO && -r $FF_LOGO ]] && _ff_art="$(<$FF_LOGO)"
   [[ -n $FF_LOGO_SMALL && -r $FF_LOGO_SMALL ]] && _ff_art_small="$(<$FF_LOGO_SMALL)"
+  if [[ -n $_ffny ]]; then
+    [[ -n $_ff_art ]] && _ff_art+=$'\n\n'"       $_ffny" || _ff_art=" $_ffny"
+    _ff_art_small+=${_ff_art_small:+$'\n'}" $_ffny"
+  fi
   _ff_cowname=
   if [[ -n $FF_COW && -x $_ff_fortune && -x $_ff_cowsay_bin ]]; then
     if [[ $FF_COW == random ]]; then

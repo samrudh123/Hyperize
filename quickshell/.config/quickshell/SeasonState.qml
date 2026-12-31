@@ -55,9 +55,15 @@ Singleton {
     property bool saver: false                // battery-saver.py: ≤20 % unplugged
     readonly property bool snowOn: winter && opt("snow", true) && !saver
     readonly property bool capsOn: winter && opt("caps", true)
-    readonly property bool idleOn: winter && opt("idle", true)
+    // (New Year's Day: the idle fireworks play instead of the snow-in)
+    readonly property bool idleOn: winter && opt("idle", true) && !NewYearState.idleShow
     readonly property bool frostOn: winter && opt("frost", true)
     readonly property bool lightsOn: winter && opt("lights", true)
+    // New Year (NewYearState.qml, any theme) uses the same window / island
+    // ledges, the light strips and the idle watch
+    readonly property bool ledgesOn: capsOn || NewYearState.confetti
+    readonly property bool stripsOn: lightsOn || NewYearState.lights
+    readonly property bool idleWatch: idleOn || NewYearState.idleShow
     readonly property bool cursorOn: winter && opt("cursor", true)
     readonly property real density: {
         const d = Number(opt("density", 1));
@@ -199,7 +205,7 @@ Singleton {
     Process {
         id: inhibitWatch
         command: [Theme.home + "/.config/hypr/idle-inhibits.py"]
-        running: root.idleOn
+        running: root.idleWatch
         stdout: SplitParser {
             onRead: line => {
                 let o;
@@ -211,14 +217,14 @@ Singleton {
         // it ends when hypridle restarts (or on a hiccup): start it again
         onRunningChanged: if (!running) {
             root.dbusInhibit = false;
-            if (root.idleOn) inhibitRestart.restart();
+            if (root.idleWatch) inhibitRestart.restart();
         }
     }
-    Timer { id: inhibitRestart; interval: 3000; onTriggered: if (root.idleOn) inhibitWatch.running = true }
+    Timer { id: inhibitRestart; interval: 3000; onTriggered: if (root.idleWatch) inhibitWatch.running = true }
     onDbusInhibitChanged: console.log("winter: D-Bus idle inhibit", dbusInhibit, JSON.stringify(dbusInhibitWho))
     IdleMonitor {
         id: idleMon
-        enabled: root.idleOn && !root.idleRearm && !root.dbusInhibit
+        enabled: root.idleWatch && !root.idleRearm && !root.dbusInhibit
         timeout: root.idleAfter
         respectInhibitors: true
     }
@@ -230,7 +236,7 @@ Singleton {
     // (inhibitingIdle on a window in view) — those still keep the snow away.
     IdleMonitor {
         id: idleMonAll
-        enabled: root.idleOn && BarState.keepAwake && !root.idleRearm && !root.dbusInhibit
+        enabled: root.idleWatch && BarState.keepAwake && !root.idleRearm && !root.dbusInhibit
         timeout: root.idleAfter
         respectInhibitors: false
     }
@@ -435,7 +441,7 @@ Singleton {
     Timer {
         interval: 700; repeat: true
         // (also for keep-awake's appsInhibit)
-        running: root.capsOn || (root.idleOn && BarState.keepAwake)
+        running: root.ledgesOn || (root.idleWatch && BarState.keepAwake)
         triggeredOnStart: true
         onTriggered: root.pollClients()
     }
@@ -461,7 +467,7 @@ Singleton {
     }
     Connections {
         target: Hyprland
-        enabled: root.capsOn
+        enabled: root.ledgesOn
         function onRawEvent(ev) {
             const n = ev.name;
             if (n === "workspacev2" || n === "focusedmonv2" || n === "activespecialv2") {
@@ -487,7 +493,7 @@ Singleton {
     property var lastClients: []
     function onClients(list) {
         lastClients = list;
-        if (!capsOn) return;                  // polled for appsInhibit only
+        if (!ledgesOn) return;                // polled for appsInhibit only
         const mons = {};
         const active = {};
         for (const m of Hyprland.monitors.values) {
@@ -624,7 +630,7 @@ Singleton {
     // islands move as their neighbours grow (player titles …): re-measured
     // every second (mapToItem isn't a binding)
     Timer {
-        interval: 1000; repeat: true; running: root.winter && root.ledgeItems.length > 0
+        interval: 1000; repeat: true; running: root.ledgeItems.length > 0
         onTriggered: root.measureLedges()
     }
     function measureLedges() {

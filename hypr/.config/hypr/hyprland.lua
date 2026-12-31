@@ -557,7 +557,7 @@ layer({ name = "noanim-qs-pickers",
         match = { namespace = "^(qs-wallpaper-picker|qs-workspace-picker|qs-theme-picker|qs-settings)$" },
         no_anim = true })
 -- The winter theme's snow: full-screen click-through layers with their own fades.
-layer({ name = "noanim-qs-snow", match = { namespace = "^(qs-snow|qs-snow-cover)$" }, no_anim = true })
+layer({ name = "noanim-qs-snow", match = { namespace = "^(qs-snow|qs-snow-cover|qs-newyear|qs-newyear-show)$" }, no_anim = true })
 -- The Quickshell bars. Their popups get blur_popups from blur-popups.lua,
 -- only while blur is on.
 layer({ name = "blur-qs-bars", match = { namespace = "^(qs-bar|qs-bottombar)$" }, blur = true, ignore_alpha = 0.3 })

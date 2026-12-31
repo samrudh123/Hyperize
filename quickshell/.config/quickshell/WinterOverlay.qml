@@ -160,7 +160,7 @@ PanelWindow {
     Item {
         id: lightsItem
         anchors.fill: parent
-        visible: SeasonState.lightsOn && !win.fullscreenHere && !win.covered
+        visible: SeasonState.lightsOn && !NewYearState.lights && !win.fullscreenHere && !win.covered
         Repeater {
             model: SeasonState.lightsOn ? SeasonState.lightList.filter(l => l.mon === win.mon) : []
             delegate: Item {

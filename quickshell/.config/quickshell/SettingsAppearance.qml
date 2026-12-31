@@ -251,6 +251,35 @@ SettingsPage {
         }
     }
 
+    // ── New Year (NewYearState.qml) ─────────────────────────────────────────
+    SettingsCard {
+        title: "New Year"
+        icon: "\u{f1a43}"
+        SettingsRow {
+            icon: "\u{f1a43}"
+            title: "New Year " + NewYearState.year
+            subtitle: "A countdown and fireworks at midnight, then gold lights, confetti and idle fireworks all of Jan 1 (click the clock for a rocket)  ·  on any theme"
+            keywords: "season new year 2027 fireworks countdown confetti party holiday festive"
+            last: true
+            IconBtn {
+                anchors.verticalCenter: parent.verticalCenter
+                text: NewYearState.previewing ? "Stop" : "Preview"
+                icon: NewYearState.previewing ? "\u{f04db}" : "\u{f040a}"
+                enabled: NewYearState.enabled
+                onClicked: {
+                    if (NewYearState.previewing) { NewYearState.stop(); return; }
+                    SettingsState.closeRequested();
+                    NewYearState.preview();
+                }
+            }
+            Toggle {
+                anchors.verticalCenter: parent.verticalCenter
+                checked: NewYearState.enabled
+                onToggled: v => SeasonState.set("newyear", v)
+            }
+        }
+    }
+
     // ── winter timers (SeasonState.timerDefaults) ────────────────────────────
     SettingsCard {
         title: "Winter timers"
