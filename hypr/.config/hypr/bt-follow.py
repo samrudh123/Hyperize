@@ -19,21 +19,18 @@ user's rule): the headphones stay with whichever device played last, as
 long as it keeps playing; only once it has been silent / paused for QUIET s
 do they move — and only if the OTHER device is playing then:
 
-  * RELEASE is OFF since 2026-10-28 (RELEASE = False; the user: "can it
-    not just remain as it is?"): when the laptop stops, it keeps the
-    headphones exactly as they are — the phone only gets them if the
-    headphones switch over by themselves. What it did:
-    RELEASE, to the phone: a phone player is Playing (KDE Connect's
-    kdeconnect.mpris_*), the laptop
-    has played nothing for QUIET s, and a Bluetooth audio device is
-    connected here with its audio on -> switch the laptop's AUDIO for it off
-    (its PipeWire card profile -> "off"). It STAYS CONNECTED (since
-    2026-10-28 — disconnecting meant reconnecting by hand when the reclaim
-    failed); the laptop just stops holding its audio channel, so the
-    headphones take the phone's. Not while the KDE Connect link is bad
-    (kdec_link.py): the phone's state may be stale then.
+  * RELEASE, to the phone — only from a SILENT laptop stream (2026-12-30): a
+    phone player is Playing (KDE Connect's kdeconnect.mpris_*), and every app
+    stream open here has carried pure silence for SILENT s (a paused video in
+    the browser can leave its stream open; the headphones then take the
+    laptop for still playing) -> switch the laptop's AUDIO for them off (its
+    PipeWire card profile -> "off"). They STAY CONNECTED. Not while the KDE
+    Connect link is bad (kdec_link.py): the phone's state may be stale then.
+    With no stream open at all nothing is switched (the user, 2026-10-28:
+    "can it not just remain as it is?"): the laptop sends nothing then.
   * RECLAIM, for the laptop: an app here plays (a PipeWire output stream
-    running for SUSTAIN s; notification / event sounds don't count), the
+    running for SUSTAIN s with real sound in it; notification / event
+    sounds don't count), the
     phone has played nothing for QUIET s (or its state is unknown: the KDE
     Connect link is down), and a device THIS released has its audio off ->
     mute the laptop's speakers,
@@ -61,13 +58,15 @@ do they move — and only if the OTHER device is playing then:
 
 Event-driven on the laptop side (`pw-dump -m` wakes it when a PipeWire
 node changes), polled every POLL s for the phone and Bluetooth while a
-device is released (IDLE_POLL s otherwise; the phone isn't asked then).
+device is released (IDLE_POLL s otherwise; the phone is asked then only
+while something plays here with headphones connected).
 Stdlib only.
 """
 
 import json
 import os
 import queue
+import select
 import subprocess
 import sys
 import threading
@@ -80,7 +79,10 @@ IDLE_POLL = 3.0     # s: the same with nothing released (PipeWire events still w
 QUIET = 2.25        # s the side holding the headphones must be silent before they move (was 3.5)
 SUSTAIN = 0.8       # s a laptop stream must run before reclaiming
 COOLDOWN = 4.0      # s between actions
-RELEASE = False     # hand the headphones to the phone when the laptop stops? (no: see above)
+RELEASE = True      # hand the headphones to the phone when the laptop only sends silence?
+SILENT = 5.0        # s of pure silence, listened to without a gap, before that
+LISTEN = 0.6        # s to listen for real sound before reclaiming
+PROBE_EVERY = 3.0   # s between listens while the laptop has the headphones
 MUTE_MAX = 10.0     # s the speakers stay muted waiting for the headphones
 GIVE_UP = 2         # failed reconnects before forgetting a released device
 FLAP_COUNT = 3      # this many releases within FLAP_WINDOW s (the headphones
@@ -132,10 +134,11 @@ def pw_objs():
 
 
 def laptop_streams(objs=None):
-    """Node ids of PipeWire output streams that are playing (running) here."""
+    """{node id: serial} of PipeWire output streams that are running here
+    (open, that is: they may carry silence — see heard())."""
     if objs is None:
         objs = pw_objs()
-    ids = set()
+    ids = {}
     for o in objs:
         if o.get("type") != "PipeWire:Interface:Node":
             continue
@@ -152,8 +155,43 @@ def laptop_streams(objs=None):
         app = (p.get("application.name") or p.get("node.name") or "").lower()
         if app.startswith(SKIP_APPS):
             continue
-        ids.add(o["id"])
+        ids[o["id"]] = p.get("object.serial")
     return ids
+
+
+def heard(serials, secs):
+    """Is there sound in any of these streams within secs? Returns at the
+    first sample above silence. True too when a stream can't be listened to:
+    unknown must never count as silent."""
+    procs = {}
+    try:
+        for s in serials:
+            p = subprocess.Popen(["parecord", f"--monitor-stream={s}", "--raw", "--format=s16le",
+                                  "--rate=8000", "--channels=1", "--latency-msec=50",
+                                  # stream gone: fail, don't record the microphone instead
+                                  "--property=node.dont-fallback=true",
+                                  "--property=node.dont-reconnect=true"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            procs[p.stdout] = p
+        got = dict.fromkeys(procs, 0)
+        end = time.monotonic() + secs
+        while (left := end - time.monotonic()) > 0:
+            for f in select.select(list(procs), [], [], left)[0]:
+                data = os.read(f.fileno(), 65536)
+                if not data:                        # parecord ended: unknown
+                    return True
+                got[f] += len(data)
+                if data.strip(b"\0"):
+                    return True
+        # 16000 bytes/s: most of the time must really have been listened to
+        return not got or min(got.values()) < 16000 * secs * 0.6
+    except OSError:
+        return True
+    finally:
+        for f, p in procs.items():
+            p.kill()
+            p.wait()
+            f.close()
 
 
 def phone_playing():
@@ -285,12 +323,12 @@ def save_released(d):
 
 
 # ── decisions (pure, so they can be tested) ─────────────────────────────────
-def decide(now, phone, link_ok, laptop_since, quiet_since, devs, released, last_action,
+def decide(now, phone, link_ok, laptop_since, silent, devs, released, last_action,
            phone_quiet_since=0.0):
     """-> ("release", [MAC…]) | ("reclaim", [MAC…]) | (None, reason)
 
     laptop_since: when the current laptop playback started (None = silent)
-    quiet_since:  when the laptop went silent (None = playing)
+    silent: that playback was listened to and is pure silence
     phone_quiet_since: when the phone stopped playing (None = playing)"""
     if now - last_action < COOLDOWN:
         return None, "cooldown"
@@ -300,12 +338,13 @@ def decide(now, phone, link_ok, laptop_since, quiet_since, devs, released, last_
         want = [m for m in released if m in devs
                 and (devs[m][1] if isinstance(released[m], dict) else not devs[m][1])]
         phone_idle = not link_ok or (phone_quiet_since is not None and now - phone_quiet_since >= QUIET)
-        if want and phone_idle:
+        if want and phone_idle and not silent:
             return "reclaim", want
+        if silent and RELEASE and phone and link_ok and connected:
+            return "release", connected
+        if silent:
+            return None, "laptop stream open but silent"
         return None, "laptop playing" + ("" if phone_idle or not want else " — phone still has them")
-    if RELEASE and phone and link_ok and connected and quiet_since is not None \
-            and now - quiet_since >= QUIET:
-        return "release", connected
     return None, "nothing to do"
 
 
@@ -313,7 +352,7 @@ def decide(now, phone, link_ok, laptop_since, quiet_since, devs, released, last_
 def release(macs, devs, dry):
     """switch the laptop's audio for them off — they stay connected"""
     names = ", ".join(devs[m][0] for m in macs)
-    log(f"release {names} -> phone (phone playing, laptop quiet; staying connected)")
+    log(f"release {names} -> phone (phone playing, laptop sends only silence; staying connected)")
     if dry:
         return
     released = load_released()
@@ -427,6 +466,10 @@ def watch(dry=False):
                     buf = []
                     hit = False
                     for o in batch:
+                        # captures (heard()'s own parecord too) don't matter
+                        if (((o.get("info") or {}).get("props") or {}).get("media.class")
+                                == "Stream/Input/Audio"):
+                            continue
                         if o.get("type") == "PipeWire:Interface:Node":
                             nodes.add(o.get("id"))
                             hit = True
@@ -440,7 +483,7 @@ def watch(dry=False):
     threading.Thread(target=pw_monitor, daemon=True).start()
 
     laptop_since = None
-    quiet_since = time.monotonic()
+    next_probe = 0.0
     phone_quiet_since = time.monotonic()
     tidy = {}
     last_action = 0.0
@@ -449,32 +492,38 @@ def watch(dry=False):
     while True:
         now = time.monotonic()
         objs = pw_objs()
-        playing_here = bool(laptop_streams(objs))
-        if playing_here:
-            quiet_since = None
-            laptop_since = laptop_since or now
-        else:
-            laptop_since = None
-            quiet_since = quiet_since or now
+        streams = laptop_streams(objs)
+        laptop_since = (laptop_since or now) if streams else None
         released = load_released()
-        # decide() only looks at the phone to release (RELEASE) or to wait
-        # for it before reclaiming a released device: otherwise don't ask
-        # playerctl every pass. Not watched = not known quiet, so once it
-        # matters it has to be quiet QUIET s first.
-        need_phone = RELEASE or bool(released)
+        off = os.path.exists(OFF)
+        devs = {} if off else bt_audio()
+        # the phone matters only to reclaim a released device, or to release
+        # one while something is open here: otherwise don't ask playerctl
+        # every pass. Not watched = not known quiet, so once it matters it
+        # has to be quiet QUIET s first.
+        need_phone = bool(released) or (RELEASE and bool(streams) and any(c for _, c in devs.values()))
         phone = phone_playing() if need_phone else False
-        if not need_phone:
-            phone_quiet_since = None
-        elif phone:
+        if not need_phone or phone:
             phone_quiet_since = None
         else:
             phone_quiet_since = phone_quiet_since or now
-        if os.path.exists(OFF):
+        if off:
             last_reason = "off"
         else:
-            devs = bt_audio()
-            what, arg = decide(now, phone, kdec_link.healthy(), laptop_since,
-                               quiet_since, devs, released, last_action, phone_quiet_since)
+            link_ok = kdec_link.healthy()
+            silent = False
+            if laptop_since is not None and now - laptop_since >= SUSTAIN and now - last_action >= COOLDOWN:
+                if released:
+                    if not link_ok or (phone_quiet_since is not None and now - phone_quiet_since >= QUIET):
+                        silent = not heard(streams.values(), LISTEN)
+                elif phone and link_ok and now >= next_probe:
+                    silent = not heard(streams.values(), SILENT)
+                    next_probe = time.monotonic() + PROBE_EVERY
+                    if silent:                  # that took a while: still so?
+                        phone = phone_playing()
+                        silent = laptop_streams() == streams
+            what, arg = decide(now, phone, link_ok, laptop_since, silent,
+                               devs, released, last_action, phone_quiet_since)
             if what == "release":
                 release(arg, devs, dry)
                 last_action = time.monotonic()
@@ -499,9 +548,7 @@ def watch(dry=False):
         # released: then only PipeWire events — streams, a headphone's sink
         # appearing — can lead anywhere); while a laptop stream is
         # waiting out SUSTAIN, come back in time for it
-        timeout = POLL if need_phone else IDLE_POLL
-        if quiet_since is not None and now - quiet_since < QUIET:
-            timeout = min(timeout, QUIET - (now - quiet_since) + 0.05)
+        timeout = POLL if released else IDLE_POLL
         if laptop_since is not None and now - laptop_since < SUSTAIN:
             timeout = SUSTAIN - (now - laptop_since) + 0.05
         try:
@@ -555,7 +602,9 @@ def status():
     devs = bt_audio()
     print("switching:", "OFF" if os.path.exists(OFF) else "on")
     print("phone playing:", phone_playing(), "| KDE Connect link ok:", kdec_link.healthy())
-    print("laptop streams playing:", sorted(laptop_streams()) or "none")
+    st = laptop_streams()
+    print("laptop streams open:", sorted(st) or "none",
+          ("(with sound)" if heard(st.values(), 1.0) else "(silent)") if st else "")
     print("default sink:", default_sink()[1])
     for m, (name, c) in devs.items():
         state = "not connected here"
