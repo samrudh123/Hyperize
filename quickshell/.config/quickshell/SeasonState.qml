@@ -25,6 +25,7 @@
 //     refillSecs  wiped strokes snow over (Shift held, a new idle spell) (22)
 //     settleSecs  a window's snow cap is fully grown (200; the bottom bar
 //                 takes ¾ of it, bar panels ¼, the Settings card 0.3)
+//   newyearIdle   Jan 1: no input → the idle fireworks (75; the New Year card)
 // Low battery (battery-saver.py's flag) stops the snowfall; the rest stays.
 pragma Singleton
 
@@ -78,6 +79,13 @@ Singleton {
         return isNaN(v) || v <= 0 ? d : Math.max(lo, Math.min(hi, v));
     }
     readonly property int idleAfter: secs("idleAfter", 15, 900)
+    // the fireworks' own (not a winter timer: "Reset" there leaves it alone)
+    readonly property int fireworksDefault: 75
+    readonly property int fireworksAfter: {
+        const v = Number(opt("newyearIdle", fireworksDefault));
+        return isNaN(v) || v <= 0 ? fireworksDefault : Math.max(15, Math.min(900, v));
+    }
+    readonly property int idleTimeout: NewYearState.idleShow ? fireworksAfter : idleAfter
     readonly property real fillSecs: secs("fillSecs", 30, 900)
     readonly property real meltAfter: secs("meltAfter", 2, 120)
     readonly property real drawStay: secs("drawStay", 3, 600)
@@ -189,7 +197,7 @@ Singleton {
     // (Quickshell 0.3.2, tested 2026-12-06: the snow-in was gone after any
     // edit of "Snow-in starts after"): switch them off and on around a change.
     property bool idleRearm: false
-    onIdleAfterChanged: { idleRearm = true; Qt.callLater(() => root.idleRearm = false); }
+    onIdleTimeoutChanged: { idleRearm = true; Qt.callLater(() => root.idleRearm = false); }
     // A playing video in Zen/Firefox (or mpv, Chromium…) holds the screen
     // awake over D-Bus (portal → org.freedesktop.ScreenSaver, i.e. hypridle),
     // which Hyprland's idle protocol never sees: the IdleMonitors below went
@@ -226,7 +234,7 @@ Singleton {
     IdleMonitor {
         id: idleMon
         enabled: root.idleWatch && !root.idleRearm && !root.dbusInhibit
-        timeout: root.idleAfter
+        timeout: root.idleTimeout
         respectInhibitors: true
     }
     // Keep-awake (the bottom bar's coffee pill, BarState.keepAwake) is an
@@ -238,7 +246,7 @@ Singleton {
     IdleMonitor {
         id: idleMonAll
         enabled: root.idleWatch && BarState.keepAwake && !root.idleRearm && !root.dbusInhibit
-        timeout: root.idleAfter
+        timeout: root.idleTimeout
         respectInhibitors: false
     }
     readonly property bool appsInhibit: {

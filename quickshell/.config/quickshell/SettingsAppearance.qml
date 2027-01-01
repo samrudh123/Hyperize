@@ -260,7 +260,6 @@ SettingsPage {
             title: "New Year " + NewYearState.year
             subtitle: "A countdown and fireworks at midnight, then gold lights, confetti and idle fireworks all of Jan 1 (click the clock for a rocket)  ·  on any theme"
             keywords: "season new year 2027 fireworks countdown confetti party holiday festive"
-            last: true
             IconBtn {
                 anchors.verticalCenter: parent.verticalCenter
                 text: NewYearState.previewing ? "Stop" : "Preview"
@@ -276,6 +275,22 @@ SettingsPage {
                 anchors.verticalCenter: parent.verticalCenter
                 checked: NewYearState.enabled
                 onToggled: v => SeasonState.set("newyear", v)
+            }
+        }
+        SettingsRow {
+            icon: "\u{f04b2}"
+            title: "Idle fireworks start after " + SeasonState.fmtSecs(SeasonState.fireworksAfter)
+            subtitle: "No input for this long on Jan 1 (never while a video plays)  ·  default " + SeasonState.fmtSecs(SeasonState.fireworksDefault)
+            keywords: "season new year 2027 idle fireworks timer time seconds delay inactive"
+            last: true
+            Stepper {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 130
+                value: SeasonState.fireworksAfter
+                min: 15
+                max: 900
+                stepSize: 15
+                onEdited: v => SeasonState.set("newyearIdle", v)
             }
         }
     }
