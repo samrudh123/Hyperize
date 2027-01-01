@@ -202,25 +202,26 @@ Singleton {
     // and never reaches ScreenSaver.
     property bool dbusInhibit: false
     property var dbusInhibitWho: []
-    Process {
-        id: inhibitWatch
-        command: [Theme.home + "/.config/hypr/idle-inhibits.py"]
-        running: root.idleWatch
-        stdout: SplitParser {
-            onRead: line => {
-                let o;
-                try { o = JSON.parse(line); } catch (e) { return; }
-                root.dbusInhibitWho = o.who || [];
-                root.dbusInhibit = (o.n || 0) > 0;
-            }
+    // The watcher runs all session and outlives reloads of the shell: an app
+    // asks once per video, so one started later never saw a video that was
+    // already playing (fireworks over it, 2027-01-01). Extra starts exit.
+    function watchInhibits() { Quickshell.execDetached([Theme.home + "/.config/hypr/idle-inhibits.py"]); }
+    onIdleWatchChanged: if (idleWatch) watchInhibits()
+    FileView {
+        id: inhibitFile
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/idle-inhibits.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            let o;
+            try { o = JSON.parse(text()); } catch (e) { return; }
+            root.dbusInhibitWho = o.who || [];
+            root.dbusInhibit = (o.n || 0) > 0;
         }
-        // it ends when hypridle restarts (or on a hiccup): start it again
-        onRunningChanged: if (!running) {
-            root.dbusInhibit = false;
-            if (root.idleWatch) inhibitRestart.restart();
-        }
+        onLoadFailed: inhibitRetry.restart()             // not written yet
     }
-    Timer { id: inhibitRestart; interval: 3000; onTriggered: if (root.idleWatch) inhibitWatch.running = true }
+    Timer { id: inhibitRetry; interval: 2000; onTriggered: inhibitFile.reload() }
     onDbusInhibitChanged: console.log("winter: D-Bus idle inhibit", dbusInhibit, JSON.stringify(dbusInhibitWho))
     IdleMonitor {
         id: idleMon
@@ -375,6 +376,7 @@ Singleton {
         }
     }
     Component.onCompleted: {
+        watchInhibits();
         brushPx = brushFromFx();
         applyBrushBinds(true);
     }
